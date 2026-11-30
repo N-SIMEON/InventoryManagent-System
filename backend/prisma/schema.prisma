@@ -24,6 +24,9 @@ model Tenant {
   memberships    Membership[]
   suppliers      Supplier[]
   purchaseOrders PurchaseOrder[]
+  categories     Category[]
+  units          UnitOfMeasure[]
+  uomConversions UomConversion[]
 }
 
 model User {
@@ -71,6 +74,51 @@ model Product {
   serials            SerialNumber[]
 
   @@unique([tenantId, sku])
+  @@index([tenantId])
+}
+
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model UnitOfMeasure {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  tenant       Tenant   @relation(fields: [tenantId], references: [id])
+  name         String   // e.g. "Piece", "Box"
+  abbreviation String   // e.g. "pcs", "box"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  conversionsFrom UomConversion[] @relation("FromUnit")
+  conversionsTo   UomConversion[] @relation("ToUnit")
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model UomConversion {
+  id         String        @id @default(uuid()) @db.Uuid
+  tenantId   String        @db.Uuid
+  tenant     Tenant        @relation(fields: [tenantId], references: [id])
+  fromUnitId String        @db.Uuid
+  fromUnit   UnitOfMeasure @relation("FromUnit", fields: [fromUnitId], references: [id], onDelete: Cascade)
+  toUnitId   String        @db.Uuid
+  toUnit     UnitOfMeasure @relation("ToUnit", fields: [toUnitId], references: [id], onDelete: Cascade)
+  factor     Float         // 1 fromUnit = factor toUnits (1 box = 12 pcs)
+  createdAt  DateTime      @default(now())
+
+  @@unique([tenantId, fromUnitId, toUnitId])
   @@index([tenantId])
 }
 
