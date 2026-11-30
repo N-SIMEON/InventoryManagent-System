@@ -16,6 +16,18 @@ const permissions = {
   "po:receive": ["owner", "manager", "staff"],
   "qc:pass":    ["owner", "manager", "staff"],
   "qc:fail":    ["owner", "manager", "staff"],
+
+  // Categories (task 1.1)
+  "category:create": ["owner", "manager"],
+  "category:read":   ["owner", "manager", "staff", "viewer"],
+  "category:update": ["owner", "manager"],
+  "category:delete": ["owner", "manager"],
+
+  // Units of measure + conversions (task 1.1)
+  "uom:create": ["owner", "manager"],
+  "uom:read":   ["owner", "manager", "staff", "viewer"],
+  "uom:update": ["owner", "manager"],
+  "uom:delete": ["owner", "manager"],
 };
 
 module.exports = { permissions };

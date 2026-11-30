@@ -5,6 +5,9 @@ const cors = require("cors");
 const authRoutes = require("./routes/authRoutes");
 const supplierRoutes = require("./routes/supplierRoutes");
 const purchaseOrderRoutes = require("./routes/purchaseOrderRoutes");
+const categoryRoutes = require("./routes/categoryRoutes");  
+const unitRoutes = require("./routes/unitRoutes");
+const uomConversionRoutes = require("./routes/uomConversionRoutes");
 
 const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000" }));
@@ -18,6 +21,9 @@ app.get("/health", (req, res) => {
 app.use("/", authRoutes);
 app.use("/suppliers", supplierRoutes);
 app.use("/purchase-orders", purchaseOrderRoutes);
+app.use("/categories", categoryRoutes);
+app.use("/units", unitRoutes);
+app.use("/uom-conversions", uomConversionRoutes);
 app.listen(PORT, () => {
   console.log(`API running on port ${PORT}`);
 });
