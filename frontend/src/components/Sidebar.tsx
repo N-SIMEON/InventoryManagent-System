@@ -9,7 +9,7 @@ const NAV = [
     { href: "/purchase-orders", label: "Purchase Orders", icon: Icon.truck },
   ]},
   { group: "Catalog & Stock", items: [
-    { href: "/products", label: "Products", icon: Icon.box, soon: true },
+    { href: "/products", label: "Products", icon: Icon.box },
     { href: "/stock", label: "Stock", icon: Icon.chart, soon: true },
   ]},
   { group: "Sales", items: [

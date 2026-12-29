@@ -68,3 +68,26 @@ exports.login = async (req, res) => {
     res.status(500).json({ error: "internal error" });
   }
 };
+// Who is logged in? Used by the top bar.
+exports.me = async (req, res) => {
+  try {
+    const { userId, tenantId } = req.user;
+    const membership = await prisma.membership.findUnique({
+      where: { userId_tenantId: { userId, tenantId } },
+      include: {
+        user: { select: { email: true } },
+        tenant: { select: { name: true } },
+      },
+    });
+    if (!membership) return res.status(401).json({ error: "Account not found" });
+
+    res.json({
+      email: membership.user.email,
+      role: membership.role,
+      companyName: membership.tenant.name,
+    });
+  } catch (err) {
+    console.error("Get me error:", err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+};

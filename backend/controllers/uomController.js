@@ -74,9 +74,11 @@ exports.deleteUnit = async (req, res) => {
     // Its conversions are deleted automatically (onDelete: Cascade)
     await forTenant(req.user.tenantId).unitOfMeasure.delete({ where: { id: req.params.id } });
     res.json({ message: "Unit deleted successfully" });
-  } catch (err) {
+      } catch (err) {
     if (err.code === "P2003") return res.status(409).json({ error: "This unit is used by a product, so it cannot be deleted" });
+    console.error("Delete unit error:", err);
     res.status(500).json({ error: "Internal server error" });
+  
   }
 };
 

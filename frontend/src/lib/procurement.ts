@@ -53,7 +53,21 @@ export type Supplier = {
 };
 export type Product = {
   id: string; name: string; sku: string; quantity: number;
-  trackingType: "NONE" | "LOT" | "SERIAL";
+    trackingType: "NONE" | "LOT" | "SERIAL";
+  costPrice: string; // the API sends money as text, e.g. "1.5"
+  description?: string | null;
+  barcode?: string | null;
+  isActive: boolean;
+  categoryId?: string | null;
+  unitId?: string | null;
+  category?: Category | null;
+  unit?: Unit | null;
+};
+export type Category = { id: string; name: string };
+export type Unit = { id: string; name: string; abbreviation: string };
+export type ProductInput = {
+  name: string; sku: string; barcode: string; costPrice: string;
+  trackingType: string; categoryId: string; unitId: string; description: string;
 };
 export type POLine = {
   id: string; productId: string; quantity: number; unitPrice: number;
@@ -86,8 +100,22 @@ export const suppliers = {
 /* ---------- Products (read-only stub until Elissa's Task 1.2) ---------- */
 export const products = {
   list: () => request<Product[]>("/products"),
+  create: (d: ProductInput) =>
+    request<Product>("/products", { method: "POST", body: JSON.stringify(d) }),
+  update: (id: string, d: ProductInput) =>
+    request<Product>(`/products/${id}`, { method: "PUT", body: JSON.stringify(d) }),
+  archive: (id: string) => request(`/products/${id}`, { method: "DELETE" }),
+  restore: (id: string) =>
+    request<Product>(`/products/${id}`, { method: "PUT", body: JSON.stringify({ isActive: true }) }),
 };
 
+/* ---------- Categories and units (Task 1.1) ---------- */
+export const categories = {
+  list: () => request<Category[]>("/categories"),
+};
+export const units = {
+  list: () => request<Unit[]>("/units"),
+};
 /* ---------- Purchase Orders (Tasks 2.2–2.7, 2.10) ---------- */
 export const purchaseOrders = {
   list: (status?: string) =>
@@ -109,4 +137,10 @@ export const purchaseOrders = {
     request<LandedCost>(`/purchase-orders/${id}/landed-costs`, { method: "POST", body: JSON.stringify(d) }),
   allocateLandedCosts: (id: string) =>
     request(`/purchase-orders/${id}/allocate-costs`, { method: "POST" }),
+};
+
+/* ---------- Account (who is logged in) ---------- */
+export type Me = { email: string; role: string; companyName: string };
+export const account = {
+  me: () => request<Me>("/me"),
 };
