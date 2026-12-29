@@ -28,6 +28,13 @@ const permissions = {
   "uom:read":   ["owner", "manager", "staff", "viewer"],
   "uom:update": ["owner", "manager"],
   "uom:delete": ["owner", "manager"],
+
+  
+  // Products (task 1.2)
+  "product:create": ["owner", "manager"],
+  "product:read":   ["owner", "manager", "staff", "viewer"],
+  "product:update": ["owner", "manager"],
+  "product:delete": ["owner", "manager"],
 };
 
 module.exports = { permissions };

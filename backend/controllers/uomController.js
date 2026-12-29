@@ -75,7 +75,7 @@ exports.deleteUnit = async (req, res) => {
     await forTenant(req.user.tenantId).unitOfMeasure.delete({ where: { id: req.params.id } });
     res.json({ message: "Unit deleted successfully" });
   } catch (err) {
-    console.error("Delete unit error:", err);
+    if (err.code === "P2003") return res.status(409).json({ error: "This unit is used by a product, so it cannot be deleted" });
     res.status(500).json({ error: "Internal server error" });
   }
 };

@@ -66,7 +66,16 @@ model Product {
   sku          String
   quantity     Int          @default(0)
   trackingType TrackingType @default(NONE) // Task 2.4
-  costPrice    Float        @default(0)    // Task 2.6
+    costPrice    Decimal      @default(0) @db.Decimal(12, 4) // Task 2.6
+  description  String?
+  barcode      String?
+  isActive     Boolean      @default(true) // false = archived
+  updatedAt    DateTime     @default(now()) @updatedAt
+
+  categoryId String?        @db.Uuid
+  category   Category?      @relation(fields: [categoryId], references: [id])
+  unitId     String?        @db.Uuid
+  unit       UnitOfMeasure? @relation(fields: [unitId], references: [id], onDelete: Restrict)
   createdAt    DateTime     @default(now())
 
   purchaseOrderLines PurchaseOrderLine[]
@@ -74,6 +83,7 @@ model Product {
   serials            SerialNumber[]
 
   @@unique([tenantId, sku])
+  @@unique([tenantId, barcode])
   @@index([tenantId])
 }
 
@@ -86,6 +96,7 @@ model Category {
   description String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  products Product[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -102,6 +113,7 @@ model UnitOfMeasure {
 
   conversionsFrom UomConversion[] @relation("FromUnit")
   conversionsTo   UomConversion[] @relation("ToUnit")
+  products Product[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
