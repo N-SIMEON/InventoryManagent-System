@@ -28,8 +28,15 @@ export function Button({ variant = "primary", size, className, children, ...rest
 export function Input({ className, ...rest }: any) { return <input className={cn("input", className)} {...rest} />; }
 export function Select({ className, children, ...rest }: any) { return <select className={cn("input", className)} {...rest}>{children}</select>; }
 export function Textarea({ className, ...rest }: any) { return <textarea className={cn("input", className)} {...rest} />; }
-export function Field({ label, hint, children }: any) {
-  return <div><label className="label">{label}</label>{children}{hint && <p className="text-xs mt-1" style={{ color: "var(--text-faint)" }}>{hint}</p>}</div>;
+export function Field({ label, hint, error, children }: any) {
+  return (
+    <div>
+      <label className="label">{label}</label>
+      {children}
+      {error ? <p className="text-xs mt-1" style={{ color: "var(--red)" }}>{error}</p>
+        : hint && <p className="text-xs mt-1" style={{ color: "var(--text-faint)" }}>{hint}</p>}
+    </div>
+  );
 }
 
 /* ---------- Surfaces ---------- */
@@ -124,4 +131,43 @@ export function useAsync<T>(fn: () => Promise<T>, deps: any[] = []) {
   const run = () => { setLoading(true); setError(""); fn().then(setData).catch((e) => setError(e.message)).finally(() => setLoading(false)); };
   useEffect(run, deps);
   return { data, loading, error, reload: run };
+}
+
+/* ---------- Toast (small message that disappears by itself) ---------- */
+export function Toast({ message, tone = "green", onClose }: any) {
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(onClose, 3500);
+    return () => clearTimeout(timer);
+  }, [message]);
+  if (!message) return null;
+  return (
+    <div role="status" className="fixed bottom-5 right-5 card px-4 py-3 text-sm flex items-center gap-2" style={{ zIndex: 70, borderLeft: `4px solid var(--${tone})` }}>
+      <span>{message}</span>
+      <button aria-label="Close message" onClick={onClose} style={{ color: "var(--text-faint)" }}><Icon.close /></button>
+    </div>
+  );
+}
+
+/* ---------- Confirm dialog (asks before a risky action) ---------- */
+export function ConfirmDialog({ open, title, desc, confirmLabel, cancelLabel = "Cancel", busy, onConfirm, onClose }: any) {
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); if (!busy) onClose(); } };
+    window.addEventListener("keydown", h, true);
+    return () => window.removeEventListener("keydown", h, true);
+  }, [open, busy, onClose]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 60, background: "rgba(15,23,42,.4)" }}>
+      <div role="alertdialog" aria-label={title} className="card p-5 w-full max-w-sm">
+        <h2 className="font-semibold">{title}</h2>
+        <p className="text-sm mt-2" style={{ color: "var(--text-muted)" }}>{desc}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" autoFocus onClick={onClose} disabled={busy}>{cancelLabel}</Button>
+          <Button onClick={onConfirm} disabled={busy} style={{ background: "var(--red)" }}>{busy ? "Please wait…" : confirmLabel}</Button>
+        </div>
+      </div>
+    </div>
+  );
 }

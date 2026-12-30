@@ -63,7 +63,7 @@ export type Product = {
   category?: Category | null;
   unit?: Unit | null;
 };
-export type Category = { id: string; name: string };
+export type Category = { id: string; name: string; description?: string | null };
 export type Unit = { id: string; name: string; abbreviation: string };
 export type ProductInput = {
   name: string; sku: string; barcode: string; costPrice: string;
@@ -112,9 +112,19 @@ export const products = {
 /* ---------- Categories and units (Task 1.1) ---------- */
 export const categories = {
   list: () => request<Category[]>("/categories"),
+  create: (d: { name: string; description: string }) =>
+    request<Category>("/categories", { method: "POST", body: JSON.stringify(d) }),
+  update: (id: string, d: { name: string; description: string }) =>
+    request<Category>(`/categories/${id}`, { method: "PUT", body: JSON.stringify(d) }),
+  remove: (id: string) => request(`/categories/${id}`, { method: "DELETE" }),
 };
 export const units = {
   list: () => request<Unit[]>("/units"),
+  create: (d: { name: string; abbreviation: string }) =>
+    request<Unit>("/units", { method: "POST", body: JSON.stringify(d) }),
+  update: (id: string, d: { name: string; abbreviation: string }) =>
+    request<Unit>(`/units/${id}`, { method: "PUT", body: JSON.stringify(d) }),
+  remove: (id: string) => request(`/units/${id}`, { method: "DELETE" }),
 };
 /* ---------- Purchase Orders (Tasks 2.2–2.7, 2.10) ---------- */
 export const purchaseOrders = {

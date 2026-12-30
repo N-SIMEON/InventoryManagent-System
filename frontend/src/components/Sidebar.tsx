@@ -11,6 +11,7 @@ const NAV = [
   { group: "Catalog & Stock", items: [
     { href: "/products", label: "Products", icon: Icon.box },
     { href: "/stock", label: "Stock", icon: Icon.chart, soon: true },
+    { href: "/categories", label: "Categories & Units", icon: Icon.box },
   ]},
   { group: "Sales", items: [
     { href: "/sales-orders", label: "Sales Orders", icon: Icon.truck, soon: true },

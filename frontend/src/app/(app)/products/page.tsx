@@ -7,6 +7,7 @@ import {
 import {
   Button, Card, Table, Badge, EmptyState, StatCard, SlideOver, Select,
   Field, Input, Textarea, PageHeader, Breadcrumbs, SkeletonRows, Banner, Icon, useAsync,
+  Toast, ConfirmDialog,
 } from "@/components/ui";
 
 const blank: ProductInput = {
@@ -19,17 +20,23 @@ const HEAD = ["Product", "Category", "In stock", "Cost price", "Status", "Action
 export default function ProductsPage() {
   // Load the three lists from the API when the page opens
   const { data, loading, error, reload } = useAsync<Product[]>(() => products.list(), []);
-  const { data: categoryData } = useAsync<Category[]>(() => categories.list(), []);
-  const { data: unitData } = useAsync<Unit[]>(() => units.list(), []);
+  const { data: categoryData, loading: categoryLoading } = useAsync<Category[]>(() => categories.list(), []);
+  const { data: unitData, loading: unitLoading } = useAsync<Unit[]>(() => units.list(), []);
   const list = data ?? [];
+  const firstLoad = loading && !data; // later reloads keep the table on screen
 
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"active" | "archived" | "all">("active");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null); // null = adding a new product
   const [form, setForm] = useState<ProductInput>(blank);
+  const [startForm, setStartForm] = useState<ProductInput>(blank); // the form as it was when opened
   const [saving, setSaving] = useState(false);
-  const [formErr, setFormErr] = useState("");
+  const [formErr, setFormErr] = useState(""); // error from the API
+  const [fieldErrs, setFieldErrs] = useState<{ name?: string; sku?: string; costPrice?: string }>({}); // errors under a field
+  const [askDiscard, setAskDiscard] = useState(false);
+  const [toArchive, setToArchive] = useState<Product | null>(null); // product waiting for "are you sure?"
+  const [toast, setToast] = useState({ message: "", tone: "green" });
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // The products shown in the table, after search and filter
@@ -46,13 +53,17 @@ export default function ProductsPage() {
     noStock: list.filter((p) => p.isActive && p.quantity === 0).length,
   }), [list]);
 
-  const openCreate = () => {
-    setEditing(null); setForm(blank); setFormErr(""); setOpen(true);
+  const openForm = (product: Product | null, values: ProductInput) => {
+    setEditing(product);
+    setForm(values); setStartForm(values);
+    setFormErr(""); setFieldErrs({});
+    setOpen(true);
   };
 
+  const openCreate = () => openForm(null, blank);
+
   const openEdit = (p: Product) => {
-    setEditing(p);
-    setForm({
+    openForm(p, {
       name: p.name,
       sku: p.sku,
       barcode: p.barcode ?? "",
@@ -62,34 +73,48 @@ export default function ProductsPage() {
       unitId: p.unitId ?? "",
       description: p.description ?? "",
     });
-    setFormErr(""); setOpen(true);
+  };
+
+  // Did the user type something that is not saved yet?
+  const hasChanges = JSON.stringify(form) !== JSON.stringify(startForm);
+  const closeForm = () => {
+    if (saving) return;
+    if (hasChanges) setAskDiscard(true);
+    else setOpen(false);
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setFormErr("");
-    if (!form.name.trim()) return setFormErr("Product name is required.");
-    if (!form.sku.trim()) return setFormErr("SKU is required.");
-    if (!(Number(form.costPrice) >= 0)) return setFormErr("Cost price must be 0 or more.");
+    const errs: typeof fieldErrs = {};
+    if (!form.name.trim()) errs.name = "Product name is required.";
+    if (!form.sku.trim()) errs.sku = "SKU is required.";
+    if (!(Number(form.costPrice) >= 0)) errs.costPrice = "Cost price must be 0 or more.";
+    setFieldErrs(errs);
+    if (Object.keys(errs).length > 0) return;
+
     setSaving(true);
     try {
       if (editing) await products.update(editing.id, form);
       else await products.create(form);
       setOpen(false); reload();
+      setToast({ message: editing ? "Changes saved" : "Product created", tone: "green" });
     } catch (err: any) { setFormErr(err.message); }
     finally { setSaving(false); }
   };
 
   // Archived products stay in the database, so old orders still work.
-  const toggleArchive = async (p: Product) => {
+  const changeStatus = async (p: Product) => {
     setBusyId(p.id);
     try {
       if (p.isActive) await products.archive(p.id);
       else await products.restore(p.id);
       reload();
+      setToast({ message: p.isActive ? `${p.name} archived` : `${p.name} restored`, tone: "green" });
     } catch (err: any) {
-      alert(err.message);
+      setToast({ message: err.message, tone: "red" });
     } finally {
       setBusyId(null);
+      setToArchive(null);
     }
   };
 
@@ -103,10 +128,10 @@ export default function ProductsPage() {
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <StatCard label="Total" value={counts.total} icon={<Icon.box />} tone="blue" />
-        <StatCard label="Active" value={counts.active} icon={<Icon.box />} tone="green" />
-        <StatCard label="Archived" value={counts.archived} icon={<Icon.box />} tone="slate" />
-        <StatCard label="Out of stock" value={counts.noStock} icon={<Icon.box />} tone="amber" />
+        <StatCard label="Total" value={firstLoad ? "…" : counts.total} icon={<Icon.box />} tone="blue" />
+        <StatCard label="Active" value={firstLoad ? "…" : counts.active} icon={<Icon.box />} tone="green" />
+        <StatCard label="Archived" value={firstLoad ? "…" : counts.archived} icon={<Icon.box />} tone="slate" />
+        <StatCard label="Out of stock" value={firstLoad ? "…" : counts.noStock} icon={<Icon.box />} tone="amber" />
       </div>
 
       <Card>
@@ -132,11 +157,11 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        {error && <div className="p-4"><Banner>{error}</Banner></div>}
+        {error && <div className="p-4"><Banner>{error} <button onClick={reload} className="underline">Try again</button></Banner></div>}
 
-        {loading ? (
+        {firstLoad ? (
           <Table head={HEAD}><SkeletonRows cols={6} /></Table>
-        ) : error ? null : rows.length === 0 ? (
+        ) : error && !data ? null : rows.length === 0 ? (
           <EmptyState
             title={list.length === 0 ? "No products yet" : "No products match"}
             desc={list.length === 0
@@ -166,7 +191,7 @@ export default function ProductsPage() {
                   <div className="inline-flex gap-1">
                     <button onClick={() => openEdit(p)} className="btn btn-ghost btn-sm">Edit</button>
                     <button
-                      onClick={() => toggleArchive(p)}
+                      onClick={() => p.isActive ? setToArchive(p) : changeStatus(p)}
                       disabled={busyId === p.id}
                       className="btn btn-ghost btn-sm"
                       style={{ color: p.isActive ? "var(--red)" : "var(--green)" }}
@@ -180,7 +205,7 @@ export default function ProductsPage() {
           </Table>
         )}
 
-        {!loading && rows.length > 0 && (
+        {rows.length > 0 && (
           <div className="px-4 py-3 text-xs border-t" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
             Showing {rows.length} of {list.length}
           </div>
@@ -190,36 +215,38 @@ export default function ProductsPage() {
       {/* One form for both adding and editing */}
       <SlideOver
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={closeForm}
         title={editing ? "Edit product" : "Add product"}
         footer={<>
-          <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Create product"}</Button>
+          <Button variant="ghost" onClick={closeForm} disabled={saving}>Cancel</Button>
+          <Button type="submit" form="product-form" disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Create product"}</Button>
         </>}
       >
+        {/* A real <form>, so pressing Enter also saves */}
+        <form id="product-form" onSubmit={save} noValidate className="space-y-4">
         {formErr && <Banner>{formErr}</Banner>}
-        <Field label="Product name *">
+        <Field label="Product name *" error={fieldErrs.name}>
           <Input autoFocus value={form.name} onChange={(e: any) => setForm({ ...form, name: e.target.value })} placeholder="Cola 500ml" />
         </Field>
-        <Field label="SKU *" hint="Your own product code. It is saved in capital letters.">
+        <Field label="SKU *" error={fieldErrs.sku} hint="Your own product code. It is saved in capital letters.">
           <Input value={form.sku} onChange={(e: any) => setForm({ ...form, sku: e.target.value })} placeholder="COLA-500" />
         </Field>
         <Field label="Barcode">
           <Input value={form.barcode} onChange={(e: any) => setForm({ ...form, barcode: e.target.value })} placeholder="Scan or type the barcode" />
         </Field>
-        <Field label="Category">
-          <Select value={form.categoryId} onChange={(e: any) => setForm({ ...form, categoryId: e.target.value })}>
-            <option value="">No category</option>
+        <Field label="Category" hint={categoryData?.length === 0 ? "You have no categories yet. You can save without one." : undefined}>
+          <Select value={form.categoryId} disabled={categoryLoading} onChange={(e: any) => setForm({ ...form, categoryId: e.target.value })}>
+            <option value="">{categoryLoading ? "Loading…" : "No category"}</option>
             {(categoryData ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
         </Field>
-        <Field label="Unit">
-          <Select value={form.unitId} onChange={(e: any) => setForm({ ...form, unitId: e.target.value })}>
-            <option value="">No unit</option>
+        <Field label="Unit" hint={unitData?.length === 0 ? "You have no units yet. You can save without one." : undefined}>
+          <Select value={form.unitId} disabled={unitLoading} onChange={(e: any) => setForm({ ...form, unitId: e.target.value })}>
+            <option value="">{unitLoading ? "Loading…" : "No unit"}</option>
             {(unitData ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.abbreviation})</option>)}
           </Select>
         </Field>
-        <Field label="Cost price">
+        <Field label="Cost price" error={fieldErrs.costPrice}>
           <Input type="number" min="0" step="any" value={form.costPrice} onChange={(e: any) => setForm({ ...form, costPrice: e.target.value })} placeholder="0.00" />
         </Field>
         <Field label="Tracking" hint={editing && editing.quantity !== 0 ? "You cannot change this while the product has stock." : "Lot: batches with expiry dates. Serial: every item has its own number."}>
@@ -232,7 +259,28 @@ export default function ProductsPage() {
         <Field label="Description">
           <Textarea rows={3} value={form.description} onChange={(e: any) => setForm({ ...form, description: e.target.value })} />
         </Field>
+        </form>
       </SlideOver>
+
+      <ConfirmDialog
+        open={!!toArchive}
+        title={`Archive ${toArchive?.name}?`}
+        desc="It will be hidden from the active list. Old orders keep working, and you can restore it at any time."
+        confirmLabel="Archive"
+        busy={!!busyId}
+        onConfirm={() => toArchive && changeStatus(toArchive)}
+        onClose={() => setToArchive(null)}
+      />
+      <ConfirmDialog
+        open={askDiscard}
+        title="Discard your changes?"
+        desc="What you typed has not been saved."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => { setAskDiscard(false); setOpen(false); }}
+        onClose={() => setAskDiscard(false)}
+      />
+      <Toast message={toast.message} tone={toast.tone} onClose={() => setToast({ ...toast, message: "" })} />
     </div>
   );
 }
