@@ -17,5 +17,11 @@ function forTenant(tenantId) {
     },
   });
 }
-
-module.exports = { forTenant };
+// Runs several queries as one group: all of them are saved, or none.
+function tenantTransaction(tenantId, work) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.current_tenant', ${tenantId}, TRUE)`;
+    return work(tx);
+  });
+}
+module.exports = { forTenant, tenantTransaction };

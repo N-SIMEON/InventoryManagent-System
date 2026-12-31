@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const prisma = require("../db");
+const { forTenant } = require("../tenantDb");
 
 function signToken(userId, tenantId, role) {
   return jwt.sign({ userId, tenantId, role }, process.env.JWT_SECRET, {
@@ -34,7 +35,10 @@ exports.signup = async (req, res) => {
       },
       include: { memberships: true },
     });
-
+        // Every new company starts with one location
+    await forTenant(tenant.id).location.create({
+      data: { name: "Main warehouse", tenantId: tenant.id },
+    });
     const membership = tenant.memberships[0];
     const token = signToken(membership.userId, tenant.id, membership.role);
     res.status(201).json({ token, tenantId: tenant.id, role: membership.role });

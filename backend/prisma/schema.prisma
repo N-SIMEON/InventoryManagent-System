@@ -27,6 +27,8 @@ model Tenant {
   categories     Category[]
   units          UnitOfMeasure[]
   uomConversions UomConversion[]
+  locations      Location[]
+  stockMovements StockMovement[]
 }
 
 model User {
@@ -66,7 +68,7 @@ model Product {
   sku          String
   quantity     Int          @default(0)
   trackingType TrackingType @default(NONE) // Task 2.4
-    costPrice    Decimal      @default(0) @db.Decimal(12, 4) // Task 2.6
+  costPrice    Decimal      @default(0) @db.Decimal(12, 4) // Task 2.6
   description  String?
   barcode      String?
   isActive     Boolean      @default(true) // false = archived
@@ -81,6 +83,7 @@ model Product {
   purchaseOrderLines PurchaseOrderLine[]
   lots               Lot[]
   serials            SerialNumber[]
+  stockMovements     StockMovement[]
 
   @@unique([tenantId, sku])
   @@unique([tenantId, barcode])
@@ -290,4 +293,47 @@ model LandedCost {
 
   @@index([tenantId])
   @@index([purchaseOrderId])
+}
+// ==========================================
+// STOCK LEDGER (Tasks 1.4 & 1.5)
+// ==========================================
+
+model Location {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  name      String // e.g. "Main warehouse"
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  stockMovements StockMovement[]
+
+  @@unique([tenantId, name])
+}
+
+enum MovementType {
+  RECEIPT
+  SALE
+  ADJUSTMENT
+  TRANSFER_IN
+  TRANSFER_OUT
+}
+
+model StockMovement {
+  id         String       @id @default(uuid()) @db.Uuid
+  tenantId   String       @db.Uuid
+  tenant     Tenant       @relation(fields: [tenantId], references: [id])
+  productId  String       @db.Uuid
+  product    Product      @relation(fields: [productId], references: [id])
+  locationId String       @db.Uuid
+  location   Location     @relation(fields: [locationId], references: [id])
+  type       MovementType
+  quantity   Int // +10 = came in, -3 = went out
+  note       String?
+  createdBy  String?      @db.Uuid // userId of the person who did it
+  createdAt  DateTime     @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([productId, locationId])
 }

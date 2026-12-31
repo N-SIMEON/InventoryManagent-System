@@ -35,6 +35,15 @@ const permissions = {
   "product:read":   ["owner", "manager", "staff", "viewer"],
   "product:update": ["owner", "manager"],
   "product:delete": ["owner", "manager"],
+
+  
+  // Locations and stock (tasks 1.4 to 1.7)
+  "location:read":   ["owner", "manager", "staff", "viewer"],
+  "location:create": ["owner", "manager"],
+  "location:update": ["owner", "manager"],
+  "stock:read":      ["owner", "manager", "staff", "viewer"],
+  "stock:adjust":    ["owner", "manager"],
+  "stock:transfer":  ["owner", "manager", "staff"],
 };
 
 module.exports = { permissions };
