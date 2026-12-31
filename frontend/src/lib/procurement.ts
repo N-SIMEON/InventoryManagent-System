@@ -137,8 +137,8 @@ export const purchaseOrders = {
   }) => request<PurchaseOrder>("/purchase-orders", { method: "POST", body: JSON.stringify(d) }),
   submit: (id: string) => request(`/purchase-orders/${id}/submit`, { method: "POST" }),
   cancel: (id: string) => request(`/purchase-orders/${id}/cancel`, { method: "POST" }),
-  receive: (id: string, lines: any[]) =>
-    request<PurchaseOrder>(`/purchase-orders/${id}/receive`, { method: "POST", body: JSON.stringify({ lines }) }),
+receive: (id: string, lines: any[], locationId: string) =>
+    request<PurchaseOrder>(`/purchase-orders/${id}/receive`, { method: "POST", body: JSON.stringify({ lines, locationId }) }),
   qcPass: (lineId: string, notes?: string) =>
     request("/purchase-orders/qc/pass", { method: "POST", body: JSON.stringify({ lineId, notes }) }),
   qcFail: (lineId: string, notes?: string) =>
@@ -153,4 +153,30 @@ export const purchaseOrders = {
 export type Me = { email: string; role: string; companyName: string };
 export const account = {
   me: () => request<Me>("/me"),
+};
+/* ---------- Stock and locations (Tasks 1.4 to 1.7) ---------- */
+export type Location = { id: string; name: string; isActive: boolean };
+export type StockRow = {
+  id: string; name: string; sku: string; quantity: number;
+  trackingType: "NONE" | "LOT" | "SERIAL";
+  unit?: Unit | null;
+  levels: { locationId: string; quantity: number }[]; // how many in each location
+};
+export type Movement = {
+  id: string; type: string; quantity: number; note?: string | null; createdAt: string;
+  product: { name: string; sku: string };
+  location: { name: string };
+};
+export const stock = {
+  list: () => request<StockRow[]>("/stock"),
+  movements: () => request<Movement[]>("/stock/movements"),
+  adjust: (d: { productId: string; locationId: string; quantity: number; note: string }) =>
+    request("/stock/adjust", { method: "POST", body: JSON.stringify(d) }),
+  transfer: (d: { productId: string; fromLocationId: string; toLocationId: string; quantity: number; note: string }) =>
+    request("/stock/transfer", { method: "POST", body: JSON.stringify(d) }),
+};
+export const locations = {
+  list: () => request<Location[]>("/locations"),
+  create: (name: string) =>
+    request<Location>("/locations", { method: "POST", body: JSON.stringify({ name }) }),
 };

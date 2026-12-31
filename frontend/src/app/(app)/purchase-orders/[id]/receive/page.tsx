@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { purchaseOrders, type PurchaseOrder, type POLine } from "@/lib/procurement";
-import { Button, Card, Badge, Banner, Icon } from "@/components/ui";
+import { purchaseOrders, locations, type PurchaseOrder, type POLine, type Location } from "@/lib/procurement";
+import { Button, Card, Badge, Banner, Field, Select } from "@/components/ui";
 
 const TT_TONE: Record<string, string> = { NONE: "slate", LOT: "amber", SERIAL: "blue" };
 
@@ -10,6 +10,8 @@ export default function ReceivePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [po, setPo] = useState<PurchaseOrder | null>(null);
+  const [places, setPlaces] = useState<Location[]>([]);
+  const [locationId, setLocationId] = useState(""); // where the goods will be put
   const [draft, setDraft] = useState<Record<string, any>>({});
   const [err, setErr] = useState("");
   const [ok, setOk] = useState("");
@@ -18,6 +20,13 @@ export default function ReceivePage() {
   const load = () => purchaseOrders.get(id).then(setPo).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [id]);
 
+  // Load the locations and choose the first one
+  useEffect(() => {
+    locations.list()
+      .then((list) => { setPlaces(list); setLocationId(list[0]?.id ?? ""); })
+      .catch((e) => setErr(e.message));
+  }, []);
+
   const set = (lineId: string, patch: any) => setDraft((d) => ({ ...d, [lineId]: { ...d[lineId], ...patch } }));
 
   const receiveLine = async (l: POLine) => {
@@ -25,11 +34,11 @@ export default function ReceivePage() {
     const qty = Number(d.receivedQty || 0);
     const remaining = l.quantity - l.receivedQty;
     setErr(""); setOk("");
-    if (qty <= 0) return setErr("Enter a received quantity.");
+    if (!Number.isInteger(qty) || qty <= 0) return setErr("Enter a whole number above 0.");
     if (qty > remaining) return setErr(`Cannot receive more than ${remaining} remaining unit(s).`);
 
     const payload: any = { lineId: l.id, receivedQty: qty };
-    const tt = l.product?.trackingType;
+    const tt = po?.isDropship ? "NONE" : l.product?.trackingType; // dropship goods never reach us
 
     if (tt === "LOT") {
       if (!d.lotNumber) return setErr("Lot number is required for LOT-tracked products.");
@@ -42,7 +51,7 @@ export default function ReceivePage() {
 
     setBusy(l.id);
     try {
-      await purchaseOrders.receive(id, [payload]);
+      await purchaseOrders.receive(id, [payload], locationId);
       setOk(`Received ${qty} unit(s) of ${l.product?.name ?? "item"}.`);
       setDraft((d) => ({ ...d, [l.id]: {} }));
       await load();
@@ -68,10 +77,20 @@ export default function ReceivePage() {
       {ok && <Banner tone="green">{ok}</Banner>}
       {err && <Banner>{err}</Banner>}
 
+      {!po.isDropship && po.status !== "RECEIVED" && (
+        <Card className="p-4">
+          <Field label="Put the goods in *">
+            <Select value={locationId} onChange={(e: any) => setLocationId(e.target.value)}>
+              {places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </Field>
+        </Card>
+      )}
+
       {po.lines.map((l) => {
         const remaining = l.quantity - l.receivedQty;
         const d = draft[l.id] || {};
-        const tt = l.product?.trackingType ?? "NONE";
+        const tt = po.isDropship ? "NONE" : l.product?.trackingType ?? "NONE";
         return (
           <Card key={l.id} className="p-4 space-y-3">
             <div className="flex items-center justify-between">

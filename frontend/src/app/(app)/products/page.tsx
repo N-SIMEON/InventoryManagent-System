@@ -9,6 +9,7 @@ import {
   Field, Input, Textarea, PageHeader, Breadcrumbs, SkeletonRows, Banner, Icon, useAsync,
   Toast, ConfirmDialog,
 } from "@/components/ui";
+import { COMMON_PRODUCTS, COMMON_NAMES } from "@/lib/commonProducts";
 
 const blank: ProductInput = {
   name: "", sku: "", barcode: "", costPrice: "",
@@ -32,6 +33,7 @@ export default function ProductsPage() {
   const [form, setForm] = useState<ProductInput>(blank);
   const [startForm, setStartForm] = useState<ProductInput>(blank); // the form as it was when opened
   const [saving, setSaving] = useState(false);
+  const [otherName, setOtherName] = useState(false); // true = the user types the name
   const [formErr, setFormErr] = useState(""); // error from the API
   const [fieldErrs, setFieldErrs] = useState<{ name?: string; sku?: string; costPrice?: string }>({}); // errors under a field
   const [askDiscard, setAskDiscard] = useState(false);
@@ -56,6 +58,7 @@ export default function ProductsPage() {
   const openForm = (product: Product | null, values: ProductInput) => {
     setEditing(product);
     setForm(values); setStartForm(values);
+    setOtherName(values.name !== "" && !COMMON_NAMES.includes(values.name));
     setFormErr(""); setFieldErrs({});
     setOpen(true);
   };
@@ -226,7 +229,27 @@ export default function ProductsPage() {
         <form id="product-form" onSubmit={save} noValidate className="space-y-4">
         {formErr && <Banner>{formErr}</Banner>}
         <Field label="Product name *" error={fieldErrs.name}>
-          <Input autoFocus value={form.name} onChange={(e: any) => setForm({ ...form, name: e.target.value })} placeholder="Cola 500ml" />
+                 <Select
+            value={otherName ? "OTHER" : form.name}
+            onChange={(e: any) => {
+              const isOther = e.target.value === "OTHER";
+              setOtherName(isOther);
+              setForm({ ...form, name: isOther ? "" : e.target.value });
+            }}
+          >
+            <option value="">Choose a product</option>
+            <option value="OTHER">Other (type the name)</option>
+            {COMMON_PRODUCTS.map((g) => (
+              <optgroup key={g.group} label={g.group}>
+                {g.names.map((n) => <option key={n} value={n}>{n}</option>)}
+              </optgroup>
+            ))}
+          </Select>
+          {otherName && (
+            <div className="mt-2">
+              <Input autoFocus value={form.name} onChange={(e: any) => setForm({ ...form, name: e.target.value })} placeholder="Type the product name" />
+            </div>
+          )}
         </Field>
         <Field label="SKU *" error={fieldErrs.sku} hint="Your own product code. It is saved in capital letters.">
           <Input value={form.sku} onChange={(e: any) => setForm({ ...form, sku: e.target.value })} placeholder="COLA-500" />

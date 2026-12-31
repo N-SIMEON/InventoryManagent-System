@@ -1,8 +1,24 @@
 const prisma = require("../db");
+const { forTenant, tenantTransaction } = require("../tenantDb");
+const { addMovement, stockError } = require("../stockService");
+
+// Checks the lines of a new or edited order. Returns an error message, or null.
+async function checkLines(tenantId, lines) {
+  for (const line of lines) {
+    if (!line.productId) return "Every line needs a product";
+    if (!Number.isInteger(line.quantity) || line.quantity <= 0) return "Quantity must be a whole number above 0";
+    if (typeof line.unitPrice !== "number" || !(line.unitPrice >= 0)) return "Unit price must be 0 or more";
+  }
+  // All products must belong to this company
+  const ids = [...new Set(lines.map((line) => line.productId))];
+  const count = await forTenant(tenantId).product.count({ where: { id: { in: ids }, tenantId } });
+  if (count !== ids.length) return "Product not found";
+  return null;
+}
 
 exports.createPurchaseOrder = async (req, res) => {
   try {
-    const { supplierId, orderNumber, notes, lines } = req.body;
+    const { supplierId, orderNumber, notes, lines, isDropship } = req.body;
     if (!supplierId || !orderNumber || !Array.isArray(lines) || lines.length === 0) {
       return res.status(400).json({ error: "supplierId, orderNumber, and at least one line are required" });
     }
@@ -12,6 +28,9 @@ exports.createPurchaseOrder = async (req, res) => {
       where: { id: supplierId, tenantId: req.user.tenantId },
     });
     if (!supplier) return res.status(400).json({ error: "Invalid supplier for this tenant" });
+
+    const lineError = await checkLines(req.user.tenantId, lines);
+    if (lineError) return res.status(400).json({ error: lineError });
 
     // Calculate totals
     let totalAmount = 0;
@@ -32,6 +51,7 @@ exports.createPurchaseOrder = async (req, res) => {
         supplierId,
         orderNumber,
         notes,
+        isDropship: isDropship === true,
         totalAmount,
         lines: { create: formattedLines },
       },
@@ -67,9 +87,13 @@ exports.getPurchaseOrders = async (req, res) => {
 
 exports.getPurchaseOrderById = async (req, res) => {
   try {
-    const po = await prisma.purchaseOrder.findFirst({
+    const po = await forTenant(req.user.tenantId).purchaseOrder.findFirst({
       where: { id: req.params.id, tenantId: req.user.tenantId },
-      include: { lines: true, supplier: true },
+      include: {
+        lines: { include: { product: true }, orderBy: { id: "asc" } },
+        supplier: true,
+        landedCosts: true,
+      },
     });
     if (!po) return res.status(404).json({ error: "Purchase Order not found" });
     res.json(po);
@@ -98,6 +122,9 @@ exports.updatePurchaseOrder = async (req, res) => {
     let lineUpdateData = {};
 
     if (lines && Array.isArray(lines)) {
+      const lineError = await checkLines(req.user.tenantId, lines);
+      if (lineError) return res.status(400).json({ error: lineError });
+
       let newTotal = 0;
       const formattedLines = lines.map(line => {
         const lineTotal = line.quantity * line.unitPrice;
@@ -179,141 +206,114 @@ exports.cancelPurchaseOrder = async (req, res) => {
     res.status(500).json({ error: "Internal server error" });
   }
 };
+// Saves the lot or serial numbers of the goods that arrived
+async function saveTracking(tx, tenantId, line, lineUpdate) {
+  const receivedQty = lineUpdate.receivedQty;
+
+  if (line.product.trackingType === "LOT") {
+    const lots = lineUpdate.lots;
+    if (!Array.isArray(lots) || lots.length === 0) throw stockError(400, "Lot information is required for LOT tracked products");
+    for (const lot of lots) {
+      if (!lot.lotNumber || !Number.isInteger(lot.quantity) || lot.quantity <= 0) {
+        throw stockError(400, "Every lot needs a number and a quantity above 0");
+      }
+    }
+    const lotTotal = lots.reduce((sum, l) => sum + l.quantity, 0);
+    if (lotTotal !== receivedQty) throw stockError(400, "Sum of lot quantities must equal receivedQty");
+
+    for (const lot of lots) {
+      const key = { tenantId, productId: line.productId, lotNumber: lot.lotNumber };
+      await tx.lot.upsert({
+        where: { tenantId_productId_lotNumber: key },
+        update: { quantity: { increment: lot.quantity } },
+        create: { ...key, quantity: lot.quantity, expiryDate: lot.expiryDate ? new Date(lot.expiryDate) : null },
+      });
+    }
+  }
+
+  if (line.product.trackingType === "SERIAL") {
+    const serials = Array.isArray(lineUpdate.serials) ? lineUpdate.serials.map((s) => String(s).trim()).filter(Boolean) : [];
+    if (serials.length !== receivedQty) throw stockError(400, "Number of serials must exactly match receivedQty");
+
+    // A serial number that already exists gives error P2002, and nothing is saved
+    await tx.serialNumber.createMany({
+      data: serials.map((serialNumber) => ({ tenantId, productId: line.productId, serialNumber })),
+    });
+  }
+}
+
 exports.receivePurchaseOrder = async (req, res) => {
   try {
-    const { lines } = req.body; 
-    
+    const { tenantId, userId } = req.user;
+    const { lines, locationId } = req.body;
+
     if (!Array.isArray(lines) || lines.length === 0) {
       return res.status(400).json({ error: "lines array is required" });
     }
 
-    // 1. Fetch the PO and verify ownership & status
-    const po = await prisma.purchaseOrder.findFirst({
-      where: { id: req.params.id, tenantId: req.user.tenantId },
-      include: { lines: { include: { product: true } } }, // Include product to check trackingType
-    });
+    // Everything below is saved together, or not at all
+    const updatedPo = await tenantTransaction(tenantId, async (tx) => {
+      // 1. Lock the order, so two people cannot receive it at the same moment
+      await tx.$queryRaw`SELECT "id" FROM "PurchaseOrder" WHERE "id" = ${req.params.id}::uuid AND "tenantId" = ${tenantId}::uuid FOR UPDATE`;
 
-    if (!po) return res.status(404).json({ error: "Purchase Order not found" });
-    if (po.status !== "SUBMITTED" && po.status !== "PARTIALLY_RECEIVED") {
-      return res.status(400).json({ error: `Cannot receive items on a ${po.status} purchase order` });
-    }
-    if (!po.isDropship) {
-      await prisma.product.update({
-        where: { id: line.productId },
-          data: { quantity: { increment: receivedQty } },
+      const po = await tx.purchaseOrder.findFirst({
+        where: { id: req.params.id, tenantId },
+        include: { lines: { include: { product: true } } },
       });
-    } else {
-     console.log(`[Dropship] Bypassed warehouse stock increment for ${receivedQty} units of ${line.productId}`);
-    }
-
-    let newPoStatus = po.status;
-    let allLinesFullyReceived = true;
-    let atLeastOneLineReceived = po.status === "PARTIALLY_RECEIVED";
-
-    // 2. Process each line
-    for (const lineUpdate of lines) {
-      const line = po.lines.find(l => l.id === lineUpdate.lineId);
-      if (!line) return res.status(400).json({ error: `Line ${lineUpdate.lineId} not found` });
-      
-      const receivedQty = lineUpdate.receivedQty || 0;
-      if (receivedQty <= 0) return res.status(400).json({ error: "receivedQty must be > 0" });
-      if (receivedQty + line.receivedQty > line.quantity) {
-        return res.status(400).json({ error: `Received qty exceeds ordered qty for line ${lineUpdate.lineId}` });
+      if (!po) throw stockError(404, "Purchase Order not found");
+      if (po.status !== "SUBMITTED" && po.status !== "PARTIALLY_RECEIVED") {
+        throw stockError(400, `Cannot receive items on a ${po.status} purchase order`);
       }
+      if (!po.isDropship && !locationId) throw stockError(400, "Choose where to put the goods");
 
-      // --- TRACKING TYPE LOGIC ---
-      const trackingType = line.product.trackingType;
+      // 2. Process each line
+      for (const lineUpdate of lines) {
+        const line = po.lines.find((l) => l.id === lineUpdate.lineId);
+        if (!line) throw stockError(400, `Line ${lineUpdate.lineId} not found`);
 
-      if (trackingType === "LOT") {
-        if (!Array.isArray(lineUpdate.lots) || lineUpdate.lots.length === 0) {
-          return res.status(400).json({ error: "Lot information is required for LOT tracked products" });
+        const receivedQty = lineUpdate.receivedQty;
+        if (!Number.isInteger(receivedQty) || receivedQty <= 0) throw stockError(400, "receivedQty must be a whole number above 0");
+        if (line.receivedQty + receivedQty > line.quantity) {
+          throw stockError(400, `Only ${line.quantity - line.receivedQty} left to receive for ${line.product.name}`);
         }
-        // Validate lot quantities sum up to receivedQty
-        const lotTotal = lineUpdate.lots.reduce((sum, l) => sum + l.quantity, 0);
-        if (lotTotal !== receivedQty) {
-          return res.status(400).json({ error: "Sum of lot quantities must equal receivedQty" });
-        }
 
-        // Create/Update Lots
-        for (const lotData of lineUpdate.lots) {
-          await prisma.lot.upsert({
-            where: {
-              tenantId_productId_lotNumber: {
-                tenantId: req.user.tenantId,
-                productId: line.productId,
-                lotNumber: lotData.lotNumber,
-              }
-            },
-            update: { quantity: { increment: lotData.quantity } },
-            create: {
-              tenantId: req.user.tenantId,
-              productId: line.productId,
-              lotNumber: lotData.lotNumber,
-              expiryDate: lotData.expiryDate ? new Date(lotData.expiryDate) : null,
-              quantity: lotData.quantity,
-            },
+        // Dropship goods go straight to the customer, so they never enter our stock
+        if (!po.isDropship) {
+          await saveTracking(tx, tenantId, line, lineUpdate);
+          await addMovement(tx, {
+            tenantId, userId, locationId,
+            productId: line.productId,
+            type: "RECEIPT",
+            quantity: receivedQty,
+            note: po.orderNumber,
           });
         }
-      } 
-      else if (trackingType === "SERIAL") {
-        if (!Array.isArray(lineUpdate.serials) || lineUpdate.serials.length === 0) {
-          return res.status(400).json({ error: "Serial numbers are required for SERIAL tracked products" });
-        }
-        if (lineUpdate.serials.length !== receivedQty) {
-          return res.status(400).json({ error: "Number of serials must exactly match receivedQty" });
-        }
 
-        // Create Serial Numbers
-        const serialRecords = lineUpdate.serials.map(sn => ({
-          tenantId: req.user.tenantId,
-          productId: line.productId,
-          serialNumber: sn,
-        }));
-
-        await prisma.serialNumber.createMany({
-          data: serialRecords,
-          skipDuplicates: true, // Prevents crash if duplicate sent, though DB unique constraint will also catch it
+        await tx.purchaseOrderLine.update({
+          where: { id: line.id },
+          data: { receivedQty: { increment: receivedQty } },
         });
+        line.receivedQty += receivedQty; // remember it for step 3
       }
 
-      // --- UPDATE PO LINE & MOCK STOCK LEDGER ---
-      await prisma.purchaseOrderLine.update({
-        where: { id: lineUpdate.lineId },
-        data: { receivedQty: { increment: receivedQty } },
+      // 3. The order is finished only when every line is complete
+      const allReceived = po.lines.every((l) => l.receivedQty >= l.quantity);
+      return tx.purchaseOrder.update({
+        where: { id: po.id },
+        data: { status: allReceived ? "RECEIVED" : "PARTIALLY_RECEIVED" },
+        include: { lines: true, supplier: { select: { name: true } } },
       });
-
-      // TODO: TASK 1.5 INTEGRATION (Replace direct product update with stockMovement)
-      await prisma.product.update({
-        where: { id: line.productId },
-        data: { quantity: { increment: receivedQty } },
-      });
-
-      // Check line completion
-      const newLineReceivedQty = line.receivedQty + receivedQty;
-      if (newLineReceivedQty < line.quantity) {
-        allLinesFullyReceived = false;
-      } else {
-        atLeastOneLineReceived = true;
-      }
-    }
-
-    // 3. Derive PO Status
-    if (allLinesFullyReceived) newPoStatus = "RECEIVED";
-    else if (atLeastOneLineReceived) newPoStatus = "PARTIALLY_RECEIVED";
-
-    const updatedPo = await prisma.purchaseOrder.update({
-      where: { id: po.id },
-      data: { status: newPoStatus },
-      include: { lines: true, supplier: { select: { name: true } } },
     });
 
     res.json({ message: "Items received successfully", po: updatedPo });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    if (err.code === "P2002") return res.status(409).json({ error: "One of these serial numbers already exists" });
     console.error("Receive PO error:", err);
-    if (err.code === 'P2002') return res.status(409).json({ error: "Duplicate lot number or serial number provided" });
     res.status(500).json({ error: "Internal server error" });
   }
 };
+
 exports.passQualityCheck = async (req, res) => {
   try {
     const { lineId, notes } = req.body;
@@ -322,7 +322,6 @@ exports.passQualityCheck = async (req, res) => {
     // 1. Fetch the line and verify tenant ownership
     const line = await prisma.purchaseOrderLine.findFirst({
       where: { id: lineId, purchaseOrder: { tenantId: req.user.tenantId } },
-      include: { product: true, purchaseOrder: true },
     });
 
     if (!line) return res.status(404).json({ error: "Purchase Order line not found" });

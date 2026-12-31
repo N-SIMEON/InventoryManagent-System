@@ -22,9 +22,9 @@ function NewPOForm() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    Promise.allSettled([suppliers.list(), products.list()]).then(([s, p]) => {
+    Promise.allSettled([suppliers.list("active"), products.list()]).then(([s, p]) => {
       if (s.status === "fulfilled") setSupList(s.value); else setErr(s.reason?.message ?? "Failed to load suppliers");
-      if (p.status === "fulfilled") setProList(p.value); else setProErr("Product list unavailable — the /products stub may be missing or the backend needs a restart. Add products via Prisma Studio meanwhile.");
+      if (p.status === "fulfilled") setProList(p.value.filter((x) => x.isActive)); else setProErr("Product list unavailable — the /products stub may be missing or the backend needs a restart. Add products via Prisma Studio meanwhile.");
     });
   }, []);
 
