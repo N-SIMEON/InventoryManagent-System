@@ -164,7 +164,7 @@ export function ConfirmDialog({ open, title, desc, confirmLabel, cancelLabel = "
         <h2 className="font-semibold">{title}</h2>
         <p className="text-sm mt-2" style={{ color: "var(--text-muted)" }}>{desc}</p>
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" autoFocus onClick={onClose} disabled={busy}>{cancelLabel}</Button>
+          <Button variant="danger" autoFocus onClick={onClose} disabled={busy}>{cancelLabel}</Button>
           <Button onClick={onConfirm} disabled={busy} style={{ background: "var(--red)" }}>{busy ? "Please wait…" : confirmLabel}</Button>
         </div>
       </div>

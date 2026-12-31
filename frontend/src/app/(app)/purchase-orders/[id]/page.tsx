@@ -69,7 +69,7 @@ export default function PODetailPage() {
         {po.status === "SUBMITTED" && <Link href={`/purchase-orders/${po.id}/receive`} className="btn btn-primary">Receive goods →</Link>}
         {po.status === "PARTIALLY_RECEIVED" && (
           <>
-            <Button variant="outline" disabled={!!busy} onClick={() => setAsk("close")}>Close order</Button>
+            <Button variant="danger" disabled={!!busy} onClick={() => setAsk("close")}>Close order</Button>
             <Link href={`/purchase-orders/${po.id}/receive`} className="btn btn-primary">Receive the rest →</Link>
           </>
         )}
@@ -140,7 +140,7 @@ export default function PODetailPage() {
       <div className="flex justify-between">
         <Link href="/purchase-orders" className="btn btn-outline btn-sm">← All orders</Link>
         {(po.status === "DRAFT" || po.status === "SUBMITTED") && (
-          <Button variant="outline" size="sm" disabled={!!busy} style={{ color: "var(--red)" }} onClick={() => setAsk("cancel")}>Cancel order</Button>
+          <Button variant="danger" size="sm" disabled={!!busy} style={{ color: "var(--red)" }} onClick={() => setAsk("cancel")}>Cancel order</Button>
         )}
       </div>
 

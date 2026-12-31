@@ -44,6 +44,18 @@ const permissions = {
   "stock:read":      ["owner", "manager", "staff", "viewer"],
   "stock:adjust":    ["owner", "manager"],
   "stock:transfer":  ["owner", "manager", "staff"],
+
+
+  
+  // Customers and sales orders (phase 3)
+  "customer:read":   ["owner", "manager", "staff", "viewer"],
+  "customer:create": ["owner", "manager", "staff"],
+  "customer:update": ["owner", "manager"],
+  "so:read":    ["owner", "manager", "staff", "viewer"],
+  "so:create":  ["owner", "manager", "staff"],
+  "so:confirm": ["owner", "manager"],
+  "so:ship":    ["owner", "manager", "staff"],
+  "so:cancel":  ["owner", "manager"],
 };
 
 module.exports = { permissions };

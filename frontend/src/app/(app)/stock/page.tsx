@@ -107,6 +107,7 @@ export default function StockPage() {
                           disabled={r.trackingType !== "NONE"}
                           title={r.trackingType !== "NONE" ? "Products with lots or serial numbers cannot be adjusted here yet" : undefined}
                           className="btn btn-ghost btn-sm"
+                          style={{ color: "var(--amber)" }}
                         >
                           Adjust
                         </button>
@@ -234,7 +235,7 @@ function StockForm({ mode, row, places, onClose, onDone }: any) {
       onClose={() => !saving && onClose()}
       title={title}
       footer={<>
-        <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="danger" onClick={onClose} disabled={saving}>Cancel</Button>
         <Button type="submit" form="stock-form" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
       </>}
     >

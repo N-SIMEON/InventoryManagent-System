@@ -22,10 +22,12 @@ exports.createProduct = async (req, res) => {
     const sku = String(req.body.sku || "").trim().toUpperCase();
     const barcode = String(req.body.barcode || "").trim();
     const costPrice = Number(req.body.costPrice || 0);
+    const sellingPrice = Number(req.body.sellingPrice || 0);
     const trackingType = req.body.trackingType || "NONE";
 
     if (!name || !sku) return res.status(400).json({ error: "Name and SKU are required" });
     if (!(costPrice >= 0)) return res.status(400).json({ error: "costPrice must be 0 or more" });
+    if (!(sellingPrice >= 0)) return res.status(400).json({ error: "sellingPrice must be 0 or more" });
     if (!TRACKING_TYPES.includes(trackingType)) return res.status(400).json({ error: "trackingType must be NONE, LOT or SERIAL" });
 
     const linkError = await checkCategoryAndUnit(req.user.tenantId, categoryId, unitId);
@@ -37,7 +39,8 @@ exports.createProduct = async (req, res) => {
         name,
         sku,
         description,
-        costPrice,
+        costPrice,        
+        sellingPrice,
         trackingType,
         barcode: barcode || null,
         categoryId: categoryId || null,
@@ -102,7 +105,7 @@ exports.updateProduct = async (req, res) => {
     if (!existing) return res.status(404).json({ error: "Product not found" });
 
     // Only change the fields that were sent
-    const { name, description, sku, barcode, costPrice, trackingType, categoryId, unitId, isActive } = req.body;
+    const { name, description, sku, barcode, costPrice,sellingPrice, trackingType, categoryId, unitId, isActive } = req.body;
     const data = {};
 
     if (name !== undefined) {
@@ -116,6 +119,10 @@ exports.updateProduct = async (req, res) => {
     if (costPrice !== undefined) {
       data.costPrice = Number(costPrice);
       if (!(data.costPrice >= 0)) return res.status(400).json({ error: "costPrice must be 0 or more" });
+    }
+    if (sellingPrice !== undefined) {
+      data.sellingPrice = Number(sellingPrice);
+      if (!(data.sellingPrice >= 0)) return res.status(400).json({ error: "sellingPrice must be 0 or more" });
     }
     if (trackingType !== undefined && trackingType !== existing.trackingType) {
       if (!TRACKING_TYPES.includes(trackingType)) return res.status(400).json({ error: "trackingType must be NONE, LOT or SERIAL" });

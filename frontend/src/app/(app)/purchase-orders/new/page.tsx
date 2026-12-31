@@ -144,7 +144,7 @@ function NewPOForm() {
         </Card>
 
         <div className="flex gap-2 justify-end">
-          <Button type="button" variant="outline" onClick={() => router.back()} disabled={saving}>Cancel</Button>
+          <Button type="button" variant="danger" onClick={() => router.back()} disabled={saving}>Cancel</Button>
           <Button type="submit" disabled={saving || loading}>{saving ? "Creating…" : "Create order →"}</Button>
         </div>
       </form>

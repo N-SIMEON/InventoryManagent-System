@@ -11,6 +11,8 @@ const uomConversionRoutes = require("./routes/uomConversionRoutes");
 const productRoutes = require("./routes/productRoutes");
 const stockRoutes = require("./routes/stockRoutes");
 const locationRoutes = require("./routes/locationRoutes");
+const customerRoutes = require("./routes/customerRoutes");
+const salesOrderRoutes = require("./routes/salesOrderRoutes");
 
 const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000" }));
@@ -30,6 +32,8 @@ app.use("/uom-conversions", uomConversionRoutes);
 app.use("/products", productRoutes);
 app.use("/stock", stockRoutes);
 app.use("/locations", locationRoutes);
+app.use("/customers", customerRoutes);
+app.use("/sales-orders", salesOrderRoutes);
 app.listen(PORT, () => {
   console.log(`API running on port ${PORT}`);
 });

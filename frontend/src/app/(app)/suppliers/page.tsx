@@ -179,7 +179,7 @@ export default function SuppliersPage() {
         onClose={() => setOpen(false)}
         title="Add supplier"
         footer={<>
-          <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="danger" onClick={() => setOpen(false)}>Cancel</Button>
           <Button onClick={create} disabled={saving}>{saving ? "Saving…" : "Create supplier"}</Button>
         </>}
       >
