@@ -3,66 +3,106 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { purchaseOrders, type PurchaseOrder } from "@/lib/procurement";
-import { Button, Card, Table, Badge, PageHeader, Breadcrumbs, Banner, Icon, useAsync, Field, Input } from "@/components/ui";
+import { Button, Card, Table, Badge, PageHeader, Breadcrumbs, Banner, useAsync, Field, Input, SkeletonRows, Toast, ConfirmDialog } from "@/components/ui";
+import POSteps from "@/components/POSteps";
 
 const TONE: Record<string, string> = { DRAFT: "slate", SUBMITTED: "blue", PARTIALLY_RECEIVED: "amber", RECEIVED: "green", CANCELLED: "red" };
 const QC_TONE: Record<string, string> = { PENDING: "amber", PASSED: "green", FAILED: "red" };
+const HEAD = ["Product", "Ordered", "Received", "Price each", "Total", "Quality", ""];
 
 export default function PODetailPage() {
   const { id } = useParams<{ id: string }>();
   const { data: po, loading, error, reload } = useAsync<PurchaseOrder>(() => purchaseOrders.get(id), [id]);
-  const [msg, setMsg] = useState("");
-  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(""); // which button is working now, "" = none
+  const [ask, setAsk] = useState<"cancel" | "close" | null>(null); // which question is open
+  const [toast, setToast] = useState({ message: "", tone: "green" });
   const [cost, setCost] = useState({ description: "", amount: "" });
 
-  const act = async (fn: () => Promise<unknown>, ok: string) => {
-    setErr(""); setMsg("");
-    try { await fn(); setMsg(ok); reload(); } catch (e: any) { setErr(e.message); }
+  // Runs one action: shows the loader, then a message, then the new data
+  const act = async (name: string, fn: () => Promise<unknown>, okText: string) => {
+    setBusy(name);
+    try {
+      await fn();
+      setToast({ message: okText, tone: "green" });
+      if (name === "cost") setCost({ description: "", amount: "" });
+      reload();
+    } catch (e: any) { setToast({ message: e.message, tone: "red" }); }
+    finally { setBusy(""); setAsk(null); }
   };
 
-  if (loading || !po) return <div className="p-6 max-w-3xl mx-auto">{error || "Loading…"}</div>;
+  if (!po) {
+    return (
+      <div className="max-w-4xl mx-auto">
+        {error
+          ? <Banner>{error} <button onClick={reload} className="underline">Try again</button></Banner>
+          : <Card><Table head={HEAD}><SkeletonRows cols={7} rows={3} /></Table></Card>}
+      </div>
+    );
+  }
 
-  const canReceive = po.status === "SUBMITTED" || po.status === "PARTIALLY_RECEIVED";
-  const canAllocate = po.status === "RECEIVED" && (po.landedCosts?.length ?? 0) > 0;
+  const ordered = po.lines.reduce((s, l) => s + l.quantity, 0);
+  const received = po.lines.reduce((s, l) => s + l.receivedQty, 0);
+  const hasReceived = po.status === "RECEIVED" || po.status === "PARTIALLY_RECEIVED";
+
+  // What should the user do now?
+  const nextText: Record<string, string> = {
+    DRAFT: "check the lines below, then submit the order. After that you cannot change it.",
+    SUBMITTED: `wait for ${po.supplier?.name ?? "the supplier"}. When the goods arrive, receive them here.`,
+    PARTIALLY_RECEIVED: `${received} of ${ordered} arrived. Receive the other ${ordered - received} when they come, or close the order if they will not come.`,
+    RECEIVED: po.isDropship ? "the goods went to your customer." : `${received} of ${ordered} items were added to your stock.`,
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
-      <Breadcrumbs items={["Procurement", "Purchase Orders", po.orderNumber]} />
-      <PageHeader title={po.orderNumber} desc={`Supplier: ${po.supplier?.name ?? "—"} · Total: $${po.totalAmount.toFixed(2)}`}
-        action={<Badge tone={TONE[po.status] ?? "slate"}>{po.status.replace("_", " ")}</Badge>} />
-
-      {msg && <Banner tone="green">{msg}</Banner>}
-      {err && <Banner>{err}</Banner>}
-
-      <div className="flex gap-2 flex-wrap">
-        {po.status === "DRAFT" && <Button onClick={() => act(() => purchaseOrders.submit(po.id), "Submitted.")}>Submit PO</Button>}
-        {canReceive && <Link href={`/purchase-orders/${po.id}/receive`} className="btn btn-primary">Receive →</Link>}
-        {po.status !== "RECEIVED" && po.status !== "CANCELLED" && (
-          <Button variant="outline" onClick={() => act(() => purchaseOrders.cancel(po.id), "Cancelled.")} style={{ color: "var(--red)" }}>Cancel</Button>
-        )}
+      <div>
+        <Breadcrumbs items={["Procurement", "Purchase Orders", po.orderNumber]} />
+        <PageHeader title={po.orderNumber} desc={`Supplier: ${po.supplier?.name ?? "—"} · Total: $${po.totalAmount.toFixed(2)}`}
+          action={<Badge tone={TONE[po.status] ?? "slate"}>{po.status.replace("_", " ")}</Badge>} />
       </div>
 
+      <POSteps status={po.status} text={nextText[po.status]}>
+        {po.status === "DRAFT" && (
+          <Button disabled={!!busy} onClick={() => act("submit", () => purchaseOrders.submit(po.id), "Order submitted")}>
+            {busy === "submit" ? "Submitting…" : "Submit order"}
+          </Button>
+        )}
+        {po.status === "SUBMITTED" && <Link href={`/purchase-orders/${po.id}/receive`} className="btn btn-primary">Receive goods →</Link>}
+        {po.status === "PARTIALLY_RECEIVED" && (
+          <>
+            <Button variant="outline" disabled={!!busy} onClick={() => setAsk("close")}>Close order</Button>
+            <Link href={`/purchase-orders/${po.id}/receive`} className="btn btn-primary">Receive the rest →</Link>
+          </>
+        )}
+        {po.status === "RECEIVED" && !po.isDropship && <Link href="/stock" className="btn btn-primary">See your stock →</Link>}
+      </POSteps>
+
+      {po.status === "CANCELLED" && <Banner>This order was cancelled. Nothing more to do.</Banner>}
+      {po.notes && <Card className="px-4 py-3"><p className="text-sm"><b>Notes:</b> {po.notes}</p></Card>}
+
       <Card>
-        <div className="px-4 py-3 border-b font-semibold" style={{ borderColor: "var(--border)" }}>Lines & Quality Check</div>
-        <Table head={["Product", "Ordered", "Received", "Unit price", "Line total", "QC", ""]}>
+        <div className="px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
+          <h2 className="font-semibold">Lines and quality check</h2>
+          {hasReceived && <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Look at the goods, then mark each line as good or damaged.</p>}
+        </div>
+        <Table head={HEAD}>
           {po.lines.map((l) => (
             <tr key={l.id} className="row">
               <td className="td">
-                <div className="font-medium">{l.product?.name ?? l.productId}</div>
-                <div className="text-xs" style={{ color: "var(--text-faint)" }}>{l.product?.sku} · {l.product?.trackingType ?? "?"}</div>
+                <div className="font-medium">{l.product?.name ?? "Product"}</div>
+                <div className="text-xs" style={{ color: "var(--text-faint)" }}>{l.product?.sku}</div>
               </td>
               <td className="td">{l.quantity}</td>
               <td className="td">{l.receivedQty}</td>
               <td className="td">${l.unitPrice.toFixed(2)}</td>
               <td className="td">${l.lineTotal.toFixed(2)}</td>
-              <td className="td"><Badge tone={QC_TONE[l.qcStatus] ?? "slate"}>{l.qcStatus}</Badge></td>
+              <td className="td">{l.receivedQty > 0 ? <Badge tone={QC_TONE[l.qcStatus] ?? "slate"}>{l.qcStatus === "PENDING" ? "Not checked" : l.qcStatus === "PASSED" ? "Good" : "Damaged"}</Badge> : "—"}</td>
               <td className="td text-right">
                 {l.receivedQty > 0 && l.qcStatus === "PENDING" && (
                   <span className="inline-flex gap-1">
-                    <button className="btn btn-ghost btn-sm" style={{ color: "var(--green)" }}
-                      onClick={() => act(() => purchaseOrders.qcPass(l.id), "QC passed.")}>Pass</button>
-                    <button className="btn btn-ghost btn-sm" style={{ color: "var(--red)" }}
-                      onClick={() => act(() => purchaseOrders.qcFail(l.id, "Damaged on arrival"), "QC failed.")}>Fail</button>
+                    <button className="btn btn-ghost btn-sm" style={{ color: "var(--green)" }} disabled={!!busy}
+                      onClick={() => act("pass" + l.id, () => purchaseOrders.qcPass(l.id), "Marked as good")}>{busy === "pass" + l.id ? "Saving…" : "Good"}</button>
+                    <button className="btn btn-ghost btn-sm" style={{ color: "var(--red)" }} disabled={!!busy}
+                      onClick={() => act("fail" + l.id, () => purchaseOrders.qcFail(l.id, "Damaged on arrival"), "Marked as damaged. Remove the damaged items in Stock → Adjust.")}>{busy === "fail" + l.id ? "Saving…" : "Damaged"}</button>
                   </span>
                 )}
               </td>
@@ -71,33 +111,60 @@ export default function PODetailPage() {
         </Table>
       </Card>
 
-      <Card className="p-5 space-y-3">
-        <h2 className="font-semibold">Landed costs</h2>
-        {(po.landedCosts?.length ?? 0) > 0 && (
-          <ul className="text-sm space-y-1">
-            {po.landedCosts!.map((c) => (
-              <li key={c.id} className="flex justify-between border-b py-1.5" style={{ borderColor: "var(--border)" }}>
-                <span>{c.description}</span><span className="font-medium">${c.amount.toFixed(2)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {(po.status === "RECEIVED" || po.status === "PARTIALLY_RECEIVED") && (
-          <div className="grid grid-cols-[1fr_120px_auto_auto] gap-2 items-end">
-            <Field label="Description"><Input placeholder="e.g. Freight" value={cost.description} onChange={(e: any) => setCost({ ...cost, description: e.target.value })} /></Field>
-            <Field label="Amount"><Input type="number" step="0.01" placeholder="0.00" value={cost.amount} onChange={(e: any) => setCost({ ...cost, amount: e.target.value })} /></Field>
-            <Button variant="outline" disabled={!cost.description || !Number(cost.amount)}
-              onClick={() => act(() => purchaseOrders.addLandedCost(po.id, { description: cost.description, amount: Number(cost.amount) }), "Cost added.")}>Add cost</Button>
-            <Button disabled={!canAllocate}
-              onClick={() => act(() => purchaseOrders.allocateLandedCosts(po.id), "Costs allocated — product cost prices updated.")}>Allocate</Button>
+      {hasReceived && (
+        <Card className="p-5 space-y-3">
+          <div>
+            <h2 className="font-semibold">Extra costs</h2>
+            <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Transport, customs or insurance for this order.</p>
           </div>
-        )}
-        {po.status !== "RECEIVED" && po.status !== "PARTIALLY_RECEIVED" && (
-          <p className="text-xs" style={{ color: "var(--text-faint)" }}>Landed costs can be added once the PO is received.</p>
-        )}
-      </Card>
+          {(po.landedCosts?.length ?? 0) > 0 && (
+            <ul className="text-sm space-y-1">
+              {po.landedCosts!.map((c) => (
+                <li key={c.id} className="flex justify-between border-b py-1.5" style={{ borderColor: "var(--border)" }}>
+                  <span>{c.description}</span><span className="font-medium">${c.amount.toFixed(2)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="grid grid-cols-[1fr_120px_auto] gap-2 items-end">
+            <Field label="Description"><Input placeholder="For example transport" value={cost.description} onChange={(e: any) => setCost({ ...cost, description: e.target.value })} /></Field>
+            <Field label="Amount"><Input type="number" step="0.01" min="0" placeholder="0.00" value={cost.amount} onChange={(e: any) => setCost({ ...cost, amount: e.target.value })} /></Field>
+            <Button variant="outline" disabled={!!busy || !cost.description.trim() || !(Number(cost.amount) > 0)}
+              onClick={() => act("cost", () => purchaseOrders.addLandedCost(po.id, { description: cost.description.trim(), amount: Number(cost.amount) }), "Cost added")}>
+              {busy === "cost" ? "Adding…" : "Add cost"}
+            </Button>
+          </div>
+        </Card>
+      )}
 
-      <Link href="/purchase-orders" className="btn btn-ghost btn-sm">← Back to list</Link>
+      <div className="flex justify-between">
+        <Link href="/purchase-orders" className="btn btn-outline btn-sm">← All orders</Link>
+        {(po.status === "DRAFT" || po.status === "SUBMITTED") && (
+          <Button variant="outline" size="sm" disabled={!!busy} style={{ color: "var(--red)" }} onClick={() => setAsk("cancel")}>Cancel order</Button>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={ask === "cancel"}
+        title={`Cancel ${po.orderNumber}?`}
+        desc="You cannot undo this. If you still need the goods, you must create a new order."
+        confirmLabel="Cancel order"
+        cancelLabel="Keep it"
+        busy={busy === "cancel"}
+        onConfirm={() => act("cancel", () => purchaseOrders.cancel(po.id), "Order cancelled")}
+        onClose={() => setAsk(null)}
+      />
+      <ConfirmDialog
+        open={ask === "close"}
+        title={`Close ${po.orderNumber}?`}
+        desc={`${ordered - received} items were not delivered. You will not be able to receive them on this order later.`}
+        confirmLabel="Close order"
+        cancelLabel="Keep it open"
+        busy={busy === "close"}
+        onConfirm={() => act("close", () => purchaseOrders.close(po.id), "Order closed")}
+        onClose={() => setAsk(null)}
+      />
+      <Toast message={toast.message} tone={toast.tone} onClose={() => setToast({ ...toast, message: "" })} />
     </div>
   );
 }

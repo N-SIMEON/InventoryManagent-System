@@ -2,7 +2,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { purchaseOrders, locations, type PurchaseOrder, type POLine, type Location } from "@/lib/procurement";
+import Link from "next/link";
 import { Button, Card, Badge, Banner, Field, Select } from "@/components/ui";
+import POSteps from "@/components/POSteps";
 
 const TT_TONE: Record<string, string> = { NONE: "slate", LOT: "amber", SERIAL: "blue" };
 
@@ -61,6 +63,17 @@ export default function ReceivePage() {
 
   if (!po) return <div className="p-6">{err || "Loading…"}</div>;
 
+  const ordered = po.lines.reduce((s, l) => s + l.quantity, 0);
+  const received = po.lines.reduce((s, l) => s + l.receivedQty, 0);
+
+  // What should the user do now?
+  const nextText: Record<string, string> = {
+    DRAFT: "submit this order first. Then you can receive the goods.",
+    SUBMITTED: "count the goods that arrived, type the number below, and click Receive.",
+    PARTIALLY_RECEIVED: `${received} of ${ordered} arrived. If the other ${ordered - received} are here, receive them below. If not, you can leave this page and come back later.`,
+    RECEIVED: po.isDropship ? "the goods went to your customer." : `${received} of ${ordered} items were added to your stock.`,
+  };
+
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       <div className="flex items-center justify-between">
@@ -71,8 +84,18 @@ export default function ReceivePage() {
             {po.isDropship && <span className="ml-2 text-xs">· Dropship — no warehouse stock added</span>}
           </p>
         </div>
-        <Button variant="ghost" onClick={() => router.push(`/purchase-orders/${po.id}`)}>← Back</Button>
+        <Button variant="outline" onClick={() => router.push(`/purchase-orders/${po.id}`)}>← Back to order</Button>
       </div>
+
+      <POSteps status={po.status} text={nextText[po.status]}>
+        {po.status === "PARTIALLY_RECEIVED" && <Link href={`/purchase-orders/${po.id}`} className="btn btn-outline">Finish later</Link>}
+        {po.status === "RECEIVED" && (
+          <>
+            <Link href={`/purchase-orders/${po.id}`} className="btn btn-outline">Check quality</Link>
+            {!po.isDropship && <Link href="/stock" className="btn btn-primary">See your stock →</Link>}
+          </>
+        )}
+      </POSteps>
 
       {ok && <Banner tone="green">{ok}</Banner>}
       {err && <Banner>{err}</Banner>}
@@ -96,7 +119,7 @@ export default function ReceivePage() {
             <div className="flex items-center justify-between">
               <div>
                 <span className="font-medium">{l.product?.name ?? l.productId}</span>
-                <span className="ml-2"><Badge tone={TT_TONE[tt]}>{tt}</Badge></span>
+                {tt !== "NONE" && <span className="ml-2"><Badge tone={TT_TONE[tt]}>{tt === "LOT" ? "Lot" : "Serial numbers"}</Badge></span>}
               </div>
               <span className="text-sm" style={{ color: "var(--text-muted)" }}>{l.receivedQty}/{l.quantity} received</span>
             </div>
@@ -105,7 +128,9 @@ export default function ReceivePage() {
               <div className="h-full rounded-full" style={{ width: `${(l.receivedQty / l.quantity) * 100}%`, background: "var(--primary)" }} />
             </div>
 
-            {remaining > 0 ? (
+            {po.status === "RECEIVED" && remaining > 0 ? (
+              <p className="text-sm" style={{ color: "var(--text-muted)" }}>Closed: {remaining} not delivered</p>
+            ) : remaining > 0 ? (
               <div className="flex flex-wrap gap-2 items-end">
                 <div className="w-28"><label className="label">Qty</label>
                   <input type="number" min={1} max={remaining} className="input" placeholder={`≤ ${remaining}`}

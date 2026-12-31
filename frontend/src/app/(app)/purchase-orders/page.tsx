@@ -5,6 +5,8 @@ import { purchaseOrders, type PurchaseOrder } from "@/lib/procurement";
 import { Button, Card, Table, Badge, EmptyState, StatCard, PageHeader, Breadcrumbs, SkeletonRows, Banner, Icon, useAsync, Input } from "@/components/ui";
 
 const TONE: Record<string, string> = { DRAFT: "slate", SUBMITTED: "blue", PARTIALLY_RECEIVED: "amber", RECEIVED: "green", CANCELLED: "red" };
+// What the button says: the next thing to do for this order
+const NEXT: Record<string, string> = { DRAFT: "Submit →", SUBMITTED: "Receive →", PARTIALLY_RECEIVED: "Receive rest →" };
 
 export default function POsPage() {
   const { data, loading, error, reload } = useAsync<PurchaseOrder[]>(() => purchaseOrders.list(), []);
@@ -77,7 +79,7 @@ export default function POsPage() {
                       <span className="text-xs" style={{ color: "var(--text-faint)" }}>{rec}/{ord}</span>
                     </td>
                     <td className="td">${p.totalAmount.toFixed(2)}</td>
-                    <td className="td text-right"><Link href={`/purchase-orders/${p.id}`} className="btn btn-ghost btn-sm">Open</Link></td>
+                    <td className="td text-right"><Link href={`/purchase-orders/${p.id}`} className="btn btn-ghost btn-sm">{NEXT[p.status] ?? "View"}</Link></td>
                   </tr>
                 );
               })}

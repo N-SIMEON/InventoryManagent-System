@@ -137,7 +137,8 @@ export const purchaseOrders = {
   }) => request<PurchaseOrder>("/purchase-orders", { method: "POST", body: JSON.stringify(d) }),
   submit: (id: string) => request(`/purchase-orders/${id}/submit`, { method: "POST" }),
   cancel: (id: string) => request(`/purchase-orders/${id}/cancel`, { method: "POST" }),
-receive: (id: string, lines: any[], locationId: string) =>
+  close: (id: string) => request(`/purchase-orders/${id}/close`, { method: "POST" }),
+  receive: (id: string, lines: any[], locationId: string) =>
     request<PurchaseOrder>(`/purchase-orders/${id}/receive`, { method: "POST", body: JSON.stringify({ lines, locationId }) }),
   qcPass: (lineId: string, notes?: string) =>
     request("/purchase-orders/qc/pass", { method: "POST", body: JSON.stringify({ lineId, notes }) }),

@@ -14,6 +14,7 @@ router.post("/:id/submit", authorize("po:submit"), poController.submitPurchaseOr
 router.post("/:id/cancel", authorize("po:cancel"), poController.cancelPurchaseOrder); // Soft delete via status
 
 router.post("/:id/receive", authorize("po:receive"), poController.receivePurchaseOrder);
+router.post("/:id/close", authorize("po:update"), poController.closePurchaseOrder);
 
 router.post("/qc/pass", authorize("qc:pass"), poController.passQualityCheck);
 router.post("/qc/fail", authorize("qc:fail"), poController.failQualityCheck);

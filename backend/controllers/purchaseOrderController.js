@@ -242,6 +242,23 @@ async function saveTracking(tx, tenantId, line, lineUpdate) {
   }
 }
 
+// Weighted average cost: mixes the price of the old stock with the price of the new goods.
+// Example: 10 pieces at $2 + 10 new pieces at $4 = 20 pieces at $3
+async function updateAverageCost(tx, line, receivedQty) {
+  const product = await tx.product.findUnique({ where: { id: line.productId } });
+  const oldCost = Number(product.costPrice);
+  const oldQty = product.quantity - receivedQty; // the new goods are already counted
+
+  let newCost = line.unitPrice; // no old stock, or no old price: use the new price
+  if (oldQty > 0 && oldCost > 0) {
+    newCost = (oldQty * oldCost + receivedQty * line.unitPrice) / product.quantity;
+  }
+  await tx.product.update({
+    where: { id: line.productId },
+    data: { costPrice: newCost.toFixed(4) },
+  });
+}
+
 exports.receivePurchaseOrder = async (req, res) => {
   try {
     const { tenantId, userId } = req.user;
@@ -287,6 +304,7 @@ exports.receivePurchaseOrder = async (req, res) => {
             quantity: receivedQty,
             note: po.orderNumber,
           });
+          await updateAverageCost(tx, line, receivedQty);
         }
 
         await tx.purchaseOrderLine.update({
@@ -310,6 +328,34 @@ exports.receivePurchaseOrder = async (req, res) => {
     if (err.status) return res.status(err.status).json({ error: err.message });
     if (err.code === "P2002") return res.status(409).json({ error: "One of these serial numbers already exists" });
     console.error("Receive PO error:", err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+// The supplier will not send the rest: finish the order with what arrived
+exports.closePurchaseOrder = async (req, res) => {
+  try {
+    const existing = await prisma.purchaseOrder.findFirst({
+      where: { id: req.params.id, tenantId: req.user.tenantId },
+      include: { lines: true },
+    });
+    if (!existing) return res.status(404).json({ error: "Purchase Order not found" });
+    if (existing.status !== "PARTIALLY_RECEIVED") {
+      return res.status(400).json({ error: "Only partially received orders can be closed" });
+    }
+
+    const missing = existing.lines.reduce((sum, l) => sum + (l.quantity - l.receivedQty), 0);
+    const closeNote = `Closed early: ${missing} not delivered`;
+    const updated = await prisma.purchaseOrder.update({
+      where: { id: req.params.id },
+      data: {
+        status: "RECEIVED",
+        notes: existing.notes ? `${existing.notes} | ${closeNote}` : closeNote,
+      },
+    });
+    res.json({ message: "Purchase Order closed", po: updated });
+  } catch (err) {
+    console.error("Close PO error:", err);
     res.status(500).json({ error: "Internal server error" });
   }
 };
