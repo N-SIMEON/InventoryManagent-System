@@ -14,7 +14,8 @@ const NAV = [
     { href: "/categories", label: "Categories & Units", icon: Icon.box },
   ]},
   { group: "Sales", items: [
-    { href: "/sales-orders", label: "Sales Orders", icon: Icon.truck, soon: true },
+    { href: "/customers", label: "Customers", icon: Icon.users },
+    { href: "/sales-orders", label: "Sales Orders", icon: Icon.truck },
   ]},
   { group: "Workspace", items: [
     { href: "/settings", label: "Settings", icon: Icon.settings, soon: true },

@@ -37,6 +37,7 @@ const blank: ProductInput = {
 	sku: '',
 	barcode: '',
 	costPrice: '',
+	sellingPrice: '',
 	trackingType: 'NONE',
 	categoryId: '',
 	unitId: '',
@@ -48,6 +49,7 @@ const HEAD = [
 	'Category',
 	'In stock',
 	'Cost price',
+	'Selling price',
 	'Status',
 	'Actions',
 ];
@@ -82,6 +84,7 @@ export default function ProductsPage() {
 		name?: string;
 		sku?: string;
 		costPrice?: string;
+		sellingPrice?: string
 	}>({}); // errors under a field
 	const [askDiscard, setAskDiscard] = useState(false);
 	const [toArchive, setToArchive] = useState<Product | null>(null); // product waiting for "are you sure?"
@@ -131,7 +134,7 @@ export default function ProductsPage() {
 			name: p.name,
 			sku: p.sku,
 			barcode: p.barcode ?? '',
-			costPrice: p.costPrice,
+			costPrice: p.costPrice,sellingPrice: p.sellingPrice,
 			trackingType: p.trackingType,
 			categoryId: p.categoryId ?? '',
 			unitId: p.unitId ?? '',
@@ -155,6 +158,7 @@ export default function ProductsPage() {
 		if (!form.sku.trim()) errs.sku = 'SKU is required.';
 		if (!(Number(form.costPrice) >= 0))
 			errs.costPrice = 'Cost price must be 0 or more.';
+		if (!(Number(form.sellingPrice) >= 0)) errs.sellingPrice = "Selling price must be 0 or more.";
 		setFieldErrs(errs);
 		if (Object.keys(errs).length > 0) return;
 
@@ -288,7 +292,7 @@ export default function ProductsPage() {
 
 				{firstLoad ? (
 					<Table head={HEAD}>
-						<SkeletonRows cols={6} />
+						<SkeletonRows cols={7} />
 					</Table>
 				) : error && !data ? null : rows.length === 0 ? (
 					<EmptyState
@@ -332,6 +336,7 @@ export default function ProductsPage() {
 									{p.quantity} {p.unit?.abbreviation ?? ''}
 								</td>
 								<td className="td">{Number(p.costPrice).toFixed(2)}</td>
+								<td className="td">{Number(p.sellingPrice).toFixed(2)}</td>
 								<td className="td">
 									<Badge tone={p.isActive ? 'green' : 'slate'}>
 										{p.isActive ? 'Active' : 'Archived'}
@@ -542,6 +547,9 @@ export default function ProductsPage() {
 							placeholder="0.00"
 						/>
 					</Field>
+					        <Field label="Selling price" error={fieldErrs.sellingPrice} hint="What your customer pays. It is filled in on sales orders.">
+          <Input type="number" min="0" step="any" value={form.sellingPrice} onChange={(e: any) => setForm({ ...form, sellingPrice: e.target.value })} placeholder="0.00" />
+        </Field>
 					<Field
 						label="Tracking"
 						hint={

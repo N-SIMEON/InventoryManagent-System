@@ -54,7 +54,8 @@ export type Supplier = {
 export type Product = {
   id: string; name: string; sku: string; quantity: number;
     trackingType: "NONE" | "LOT" | "SERIAL";
-  costPrice: string; // the API sends money as text, e.g. "1.5"
+  costPrice: string; // the API sends money as text, e.g. "1.5"  
+  sellingPrice: string;
   description?: string | null;
   barcode?: string | null;
   isActive: boolean;
@@ -66,7 +67,7 @@ export type Product = {
 export type Category = { id: string; name: string; description?: string | null };
 export type Unit = { id: string; name: string; abbreviation: string };
 export type ProductInput = {
-  name: string; sku: string; barcode: string; costPrice: string;
+  name: string; sku: string; barcode: string; costPrice: string; sellingPrice: string;
   trackingType: string; categoryId: string; unitId: string; description: string;
 };
 export type POLine = {
@@ -180,4 +181,40 @@ export const locations = {
   list: () => request<Location[]>("/locations"),
   create: (name: string) =>
     request<Location>("/locations", { method: "POST", body: JSON.stringify({ name }) }),
+};
+/* ---------- Customers and sales orders (Phase 3) ---------- */
+export type Customer = {
+  id: string; name: string; email?: string | null;
+  phone?: string | null; address?: string | null; isActive: boolean;
+};
+export type CustomerInput = { name: string; email: string; phone: string; address: string };
+export type SOLine = {
+  id: string; productId: string; quantity: number;
+  unitPrice: string; lineTotal: string; unitCost: string; // money comes as text
+  product?: Product;
+};
+export type SalesOrder = {
+  id: string; orderNumber: string; status: "DRAFT" | "CONFIRMED" | "SHIPPED" | "CANCELLED";
+  totalAmount: string; notes?: string | null; createdAt: string; shippedAt?: string | null;
+  customer?: { id: string; name: string; phone?: string | null; address?: string | null };
+  lines: SOLine[];
+};
+export const customers = {
+  list: () => request<Customer[]>("/customers"),
+  create: (d: CustomerInput) =>
+    request<Customer>("/customers", { method: "POST", body: JSON.stringify(d) }),
+  update: (id: string, d: Partial<Customer>) =>
+    request<Customer>(`/customers/${id}`, { method: "PUT", body: JSON.stringify(d) }),
+};
+export const salesOrders = {
+  list: () => request<SalesOrder[]>("/sales-orders"),
+  get: (id: string) => request<SalesOrder>(`/sales-orders/${id}`),
+  create: (d: {
+    customerId: string; orderNumber: string; notes?: string;
+    lines: { productId: string; quantity: number; unitPrice: number }[];
+  }) => request<SalesOrder>("/sales-orders", { method: "POST", body: JSON.stringify(d) }),
+  confirm: (id: string) => request(`/sales-orders/${id}/confirm`, { method: "POST" }),
+  cancel: (id: string) => request(`/sales-orders/${id}/cancel`, { method: "POST" }),
+  ship: (id: string, d: { locationId: string; serials: Record<string, string[]> }) =>
+    request(`/sales-orders/${id}/ship`, { method: "POST", body: JSON.stringify(d) }),
 };

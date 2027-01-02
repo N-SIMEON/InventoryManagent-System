@@ -1,22 +1,24 @@
 import { Card, Icon } from "./ui";
 
-const STEPS = ["Create", "Submit", "Receive", "Done"];
+const PURCHASE_STEPS = ["Create", "Submit", "Receive", "Done"];
+export const SALES_STEPS = ["Create", "Confirm", "Ship", "Done"];
 
 // Which step is the user on now? (0 = Create ... 4 = everything finished)
 const CURRENT: Record<string, number> = {
   NEW: 0, DRAFT: 1, SUBMITTED: 2, PARTIALLY_RECEIVED: 2, RECEIVED: 4,
+  CONFIRMED: 2, SHIPPED: 4,
 };
 
 // The progress bar for a purchase order, with a "what is next" text.
 // children = the buttons for the next action
-export default function POSteps({ status, text, children }: any) {
+export default function POSteps({ status, text, children, steps = PURCHASE_STEPS }: any) {
   const current = CURRENT[status];
   if (current === undefined) return null; // cancelled orders have no next step
 
   return (
     <Card className="p-5">
       <ol className="flex items-center">
-        {STEPS.map((step, i) => {
+        {steps.map((step: string, i: number) => {
           const done = i < current;
           const active = i === current;
           return (

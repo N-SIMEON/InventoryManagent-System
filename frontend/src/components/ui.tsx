@@ -91,7 +91,7 @@ export function SlideOver({ open, onClose, title, children, footer }: any) {
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50">
+    <div className="fixed inset-0 z-50" style={{ margin: 0 }}>
       <div className="absolute inset-0" style={{ background: "rgba(15,23,42,.4)" }} onClick={onClose} />
       <div className="absolute right-0 top-0 h-full w-full max-w-md flex flex-col" style={{ background: "var(--surface)", borderLeft: "1px solid var(--border)", boxShadow: "-8px 0 24px rgba(16,24,40,.12)", animation: "slidein .2s ease" }}>
         <style>{`@keyframes slidein{from{transform:translateX(100%)}to{transform:translateX(0)}}`}</style>
@@ -142,7 +142,7 @@ export function Toast({ message, tone = "green", onClose }: any) {
   }, [message]);
   if (!message) return null;
   return (
-    <div role="status" className="fixed bottom-5 right-5 card px-4 py-3 text-sm flex items-center gap-2" style={{ zIndex: 70, borderLeft: `4px solid var(--${tone})` }}>
+    <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 card px-4 py-3 text-sm flex items-center gap-2" style={{ zIndex: 70, borderLeft: `4px solid var(--${tone})` }}>
       <span>{message}</span>
       <button aria-label="Close message" onClick={onClose} style={{ color: "var(--text-faint)" }}><Icon.close /></button>
     </div>
@@ -159,7 +159,7 @@ export function ConfirmDialog({ open, title, desc, confirmLabel, cancelLabel = "
   }, [open, busy, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 60, background: "rgba(15,23,42,.4)" }}>
+    <div className="fixed inset-0 flex items-center justify-center p-4" style={{  margin: 0, zIndex: 60, background: "rgba(15,23,42,.4)" }}>
       <div role="alertdialog" aria-label={title} className="card p-5 w-full max-w-sm">
         <h2 className="font-semibold">{title}</h2>
         <p className="text-sm mt-2" style={{ color: "var(--text-muted)" }}>{desc}</p>

@@ -34,6 +34,10 @@ app.use("/stock", stockRoutes);
 app.use("/locations", locationRoutes);
 app.use("/customers", customerRoutes);
 app.use("/sales-orders", salesOrderRoutes);
-app.listen(PORT, () => {
+app.listen(PORT, (err) => {
+    if (err) {
+    console.error(`API could not start: ${err.message}`);
+    process.exit(1);
+  }
   console.log(`API running on port ${PORT}`);
 });
