@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { stock, locations, type StockRow, type Location, type Movement } from "@/lib/procurement";
 import {
   Button, Card, Table, Badge, EmptyState, StatCard, SlideOver, Select, Field, Input,
@@ -149,9 +150,9 @@ export default function StockPage() {
 // The ledger: newest movements first
 function History({ data }: any) {
   const { data: lines, loading, error, reload } = data;
-  const head = ["When", "Product", "Location", "What", "Quantity", "Note"];
+  const head = ["When", "Product", "Location", "What", "Quantity", "Customer / Supplier", "Order / Note"];
 
-  if (loading && !lines) return <Table head={head}><SkeletonRows cols={6} /></Table>;
+  if (loading && !lines) return <Table head={head}><SkeletonRows cols={7} /></Table>;
   if (error && !lines) return <div className="p-4"><Banner>{error} <button onClick={reload} className="underline">Try again</button></Banner></div>;
   if (!lines || lines.length === 0) return <EmptyState title="No movements yet" desc="Every stock change will be listed here." />;
 
@@ -167,7 +168,14 @@ function History({ data }: any) {
             <td className="td font-semibold" style={{ color: m.quantity > 0 ? "var(--green)" : "var(--red)" }}>
               {m.quantity > 0 ? `+${m.quantity}` : m.quantity}
             </td>
-            <td className="td" style={{ color: "var(--text-muted)" }}>{m.note || "—"}</td>
+            <td className="td" style={{ color: "var(--text-muted)" }}>
+            <td className="td">{m.partner || "—"}</td>
+            <td className="td" style={{ color: "var(--text-muted)" }}>
+              {m.orderId
+                ? <Link href={`/${m.type === "SALE" ? "sales-orders" : "purchase-orders"}/${m.orderId}`} className="hover:underline" style={{ color: "var(--primary)" }}>{m.note}</Link>
+                : m.note || "—"}
+            </td>
+            </td>
           </tr>
         ))}
       </Table>

@@ -13,12 +13,19 @@ export default function LoginPage() {
     </Suspense>
   );
 }
-
+// Turn a technical error into words a user understands
+function friendlyError(err: unknown) {
+  const message = err instanceof Error ? err.message : "";
+  if (message === "invalid credentials") return "The email or password is wrong. Please try again.";
+  if (message === "Failed to fetch") return "We cannot reach the server. Check your internet and try again.";
+  return message || "Something went wrong. Please try again.";
+}
 function LoginForm() {
   const router = useRouter();
   const justCreated = useSearchParams().get("created") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,10 +36,9 @@ function LoginForm() {
     try {
       const result = await login({ email, password });
       localStorage.setItem("token", result.token);
-      router.push("/dashboard");
+      router.push("/dashboard"); // keep the loader until the dashboard opens
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Check your email and password and try again.");
-    } finally {
+      setError(friendlyError(err));
       setLoading(false);
     }
   }
@@ -65,13 +71,16 @@ function LoginForm() {
           <FieldLabel>Password</FieldLabel>
           <TextInput
             required
-            type="password"
+            type={showPassword ? "text" : "password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Your password"
           />
+          <label className="mt-2 flex items-center gap-2 text-sm text-text-muted">
+            <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} /> Show password
+          </label>
         </div>
-        <SubmitButton loading={loading}>Sign in</SubmitButton>
+        <SubmitButton loading={loading} loadingText="Signing in…">Sign in</SubmitButton>
         <ErrorText>{error}</ErrorText>
       </form>
     </AuthCard>

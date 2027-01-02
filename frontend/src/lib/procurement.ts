@@ -168,6 +168,8 @@ export type Movement = {
   id: string; type: string; quantity: number; note?: string | null; createdAt: string;
   product: { name: string; sku: string };
   location: { name: string };
+  partner?: string | null; // the customer or the supplier
+  orderId?: string | null;
 };
 export const stock = {
   list: () => request<StockRow[]>("/stock"),

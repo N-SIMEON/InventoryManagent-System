@@ -28,7 +28,6 @@ export default function SignupPage() {
       router.push("/login?created=1");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
-    } finally {
       setLoading(false);
     }
   }

@@ -97,7 +97,8 @@ exports.getMovements = async (req, res) => {
     const where = { tenantId: req.user.tenantId };
     if (req.query.productId) where.productId = req.query.productId;
 
-    const movements = await forTenant(req.user.tenantId).stockMovement.findMany({
+      const { tenantId } = req.user;
+    const movements = await forTenant(tenantId).stockMovement.findMany({
       where,
       include: {
         product: { select: { name: true, sku: true } },
@@ -106,7 +107,31 @@ exports.getMovements = async (req, res) => {
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-    res.json(movements);
+
+    // The note of a sale or a receipt is its order number.
+    // Use it to find the customer we sold to, or the supplier we bought from.
+    const saleNumbers = movements.filter((m) => m.type === "SALE").map((m) => m.note);
+    const receiptNumbers = movements.filter((m) => m.type === "RECEIPT").map((m) => m.note);
+
+    const sales = await forTenant(tenantId).salesOrder.findMany({
+      where: { tenantId, orderNumber: { in: saleNumbers } },
+      select: { id: true, orderNumber: true, customer: { select: { name: true } } },
+    });
+    const purchases = await forTenant(tenantId).purchaseOrder.findMany({
+      where: { tenantId, orderNumber: { in: receiptNumbers } },
+      select: { id: true, orderNumber: true, supplier: { select: { name: true } } },
+    });
+
+    const result = movements.map((m) => {
+      const sale = m.type === "SALE" ? sales.find((o) => o.orderNumber === m.note) : null;
+      const purchase = m.type === "RECEIPT" ? purchases.find((o) => o.orderNumber === m.note) : null;
+      return {
+        ...m,
+        partner: sale?.customer.name || purchase?.supplier.name || null,
+        orderId: sale?.id || purchase?.id || null,
+      };
+    });
+    res.json(result);
   } catch (err) {
     console.error("List movements error:", err);
     res.status(500).json({ error: "Internal server error" });

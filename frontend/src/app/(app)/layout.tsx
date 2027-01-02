@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
+import { AppSkeleton } from "@/components/Skeletons";
 import { getToken, isTokenExpired } from "@/lib/session";
 
 export default function AppGroupLayout({ children }: any) {
@@ -20,12 +21,6 @@ export default function AppGroupLayout({ children }: any) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  if (!ready) {
-    return (
-      <div className="h-screen flex items-center justify-center text-sm" style={{ color: "var(--text-muted)" }}>
-        Loading…
-      </div>
-    );
-  }
+    if (!ready) return <AppSkeleton />;
   return <AppShell>{children}</AppShell>;
 }

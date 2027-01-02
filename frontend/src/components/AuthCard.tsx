@@ -43,18 +43,21 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
 export function SubmitButton({
   children,
   loading,
+  loadingText = "Please wait…",
 }: {
   children: React.ReactNode;
   loading?: boolean;
+  loadingText?: string;
 }) {
   return (
     <button
       type="submit"
       disabled={loading}
-      className="w-full rounded-md bg-primary text-primary-fg py-2 font-medium
+      className="w-full flex items-center justify-center gap-2 rounded-md bg-primary text-primary-fg py-2 font-medium
                  hover:bg-primary-hover disabled:opacity-60 disabled:cursor-not-allowed"
     >
-      {loading ? "Please wait…" : children}
+      {loading && <span aria-hidden className="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin" />}
+      {loading ? loadingText : children}
     </button>
   );
 }
