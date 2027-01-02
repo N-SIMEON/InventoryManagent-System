@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import AuthCard, { ErrorText, FieldLabel, SubmitButton, TextInput } from "@/components/AuthCard";
 import { signup } from "@/lib/api";
+import { useGuestOnly } from "@/lib/useGuestOnly";
 
 export default function SignupPage() {
   const router = useRouter();
+  const checking = useGuestOnly();
   const [tenantName, setTenantName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -31,7 +33,8 @@ export default function SignupPage() {
       setLoading(false);
     }
   }
-
+  
+  if (checking) return <main className="min-h-screen flex items-center justify-center text-sm text-text-muted">Loading…</main>;
   return (
     <AuthCard
       title="Create your workspace"

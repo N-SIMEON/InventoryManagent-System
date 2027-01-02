@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import AuthCard, { ErrorText, FieldLabel, SubmitButton, TextInput } from "@/components/AuthCard";
 import { login } from "@/lib/api";
+import { useGuestOnly } from "@/lib/useGuestOnly";
 
 export default function LoginPage() {
   return (
@@ -22,6 +23,7 @@ function friendlyError(err: unknown) {
 }
 function LoginForm() {
   const router = useRouter();
+  const checking = useGuestOnly();
   const justCreated = useSearchParams().get("created") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,6 +45,7 @@ function LoginForm() {
     }
   }
 
+  if (checking) return <main className="min-h-screen flex items-center justify-center text-sm text-text-muted">Loading…</main>;
   return (
     <AuthCard
       title="Sign in"
