@@ -20,6 +20,6 @@ router.post("/qc/pass", authorize("qc:pass"), poController.passQualityCheck);
 router.post("/qc/fail", authorize("qc:fail"), poController.failQualityCheck);
 
 router.post("/:id/landed-costs", authorize("po:update"), poController.addLandedCost);
-router.post("/:id/allocate-costs", authorize("po:update"), poController.allocateLandedCosts);
+// router.post("/:id/allocate-costs", authorize("po:update"), poController.allocateLandedCosts);
 
 module.exports = router;

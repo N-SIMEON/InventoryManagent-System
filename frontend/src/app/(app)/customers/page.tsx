@@ -6,6 +6,7 @@ import {
   Button, Card, Table, Badge, EmptyState, SlideOver, Field, Input, Textarea,
   PageHeader, Breadcrumbs, SkeletonRows, Banner, Icon, useAsync, Toast,
 } from "@/components/ui";
+import { useUrlSearch } from "@/lib/useUrlSearch";
 
 const blank: CustomerInput = { name: "", email: "", phone: "", address: "" };
 const HEAD = ["Customer", "Contact", "Status", "Actions"];
@@ -14,7 +15,7 @@ export default function CustomersPage() {
   const { data, loading, error, reload } = useAsync<Customer[]>(() => customers.list(), []);
   const list = data ?? [];
 
-  const [q, setQ] = useState("");
+  const [q, setQ] = useUrlSearch();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null); // null = adding a new one
   const [form, setForm] = useState<CustomerInput>(blank);

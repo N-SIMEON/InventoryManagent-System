@@ -13,6 +13,7 @@ const stockRoutes = require("./routes/stockRoutes");
 const locationRoutes = require("./routes/locationRoutes");
 const customerRoutes = require("./routes/customerRoutes");
 const salesOrderRoutes = require("./routes/salesOrderRoutes");
+const searchRoutes = require("./routes/searchRoutes");
 
 const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000" }));
@@ -34,6 +35,7 @@ app.use("/stock", stockRoutes);
 app.use("/locations", locationRoutes);
 app.use("/customers", customerRoutes);
 app.use("/sales-orders", salesOrderRoutes);
+app.use("/search", searchRoutes);
 app.listen(PORT, (err) => {
     if (err) {
     console.error(`API could not start: ${err.message}`);

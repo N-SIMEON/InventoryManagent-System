@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, useAsync } from "./ui";
 import { endSession } from "@/lib/session";
 import { account, type Me } from "@/lib/procurement";
+import SearchBox from "./SearchBox";
 
 export default function Topbar() {
   const [open, setOpen] = useState(false);
@@ -29,10 +30,7 @@ export default function Topbar() {
   return (
     <header className="h-14 shrink-0 border-b flex items-center gap-3 px-4 md:px-6"
       style={{ background: "var(--surface)", borderColor: "var(--border)" }}>
-      <div className="relative flex-1 max-w-md">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-faint)" }}><Icon.search /></span>
-        <input placeholder="Search suppliers, POs…" className="input pl-9" />
-      </div>
+            <SearchBox />
 
       <div className="relative ml-auto" ref={ref}>
         <button onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}

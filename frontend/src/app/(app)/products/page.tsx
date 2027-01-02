@@ -31,6 +31,7 @@ import {
 	ConfirmDialog,
 } from '@/components/ui';
 import { COMMON_PRODUCTS, COMMON_NAMES } from '@/lib/commonProducts';
+import { useUrlSearch } from '@/lib/useUrlSearch';
 
 const blank: ProductInput = {
 	name: '',
@@ -71,7 +72,7 @@ export default function ProductsPage() {
 	const list = data ?? [];
 	const firstLoad = loading && !data; // later reloads keep the table on screen
 
-	const [q, setQ] = useState('');
+	const [q, setQ] = useUrlSearch();
 	const [filter, setFilter] = useState<'active' | 'archived' | 'all'>('active');
 	const [open, setOpen] = useState(false);
 	const [editing, setEditing] = useState<Product | null>(null); // null = adding a new product

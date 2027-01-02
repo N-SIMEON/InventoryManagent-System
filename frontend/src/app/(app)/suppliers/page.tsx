@@ -6,6 +6,7 @@ import {
   Button, Card, Table, Badge, EmptyState, StatCard, SlideOver,
   Field, Input, Textarea, PageHeader, Breadcrumbs, SkeletonRows, Banner, Icon, useAsync,
 } from "@/components/ui";
+import { useUrlSearch } from "@/lib/useUrlSearch";
 
 const blank = { name: "", contactEmail: "", contactPhone: "", address: "" };
 
@@ -13,7 +14,7 @@ export default function SuppliersPage() {
   const { data, loading, error, reload } = useAsync<Supplier[]>(() => suppliers.list(), []);
   const list = data ?? [];
 
-  const [q, setQ] = useState("");
+  const [q, setQ] = useUrlSearch();
   const [filter, setFilter] = useState<"all" | "active" | "inactive">("all");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(blank);

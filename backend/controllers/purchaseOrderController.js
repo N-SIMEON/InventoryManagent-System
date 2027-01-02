@@ -360,175 +360,139 @@ exports.closePurchaseOrder = async (req, res) => {
   }
 };
 
+// Sends the right answer for an error. Used by the functions below.
+function sendError(res, err, where) {
+  if (err.status) return res.status(err.status).json({ error: err.message });
+  console.error(`${where} error:`, err);
+  res.status(500).json({ error: "Internal server error" });
+}
+
+// Locks the line and checks that it is ready for a quality check
+async function getLineToCheck(tx, tenantId, lineId) {
+  if (!lineId) throw stockError(400, "lineId is required");
+  await tx.$queryRaw`SELECT "id" FROM "PurchaseOrderLine" WHERE "id" = ${lineId}::uuid FOR UPDATE`;
+  const line = await tx.purchaseOrderLine.findFirst({
+    where: { id: lineId, purchaseOrder: { tenantId } },
+    include: { product: true, purchaseOrder: true },
+  });
+  if (!line) throw stockError(404, "Purchase Order line not found");
+  if (line.qcStatus !== "PENDING") throw stockError(400, "This line is already checked");
+
+  // Wait until all the goods are here, so nothing arrives unchecked later
+  const allHere = line.receivedQty >= line.quantity || line.purchaseOrder.status === "RECEIVED";
+  if (line.receivedQty === 0 || !allHere) throw stockError(400, "Check the quality after all the goods have arrived");
+  return line;
+}
+
 exports.passQualityCheck = async (req, res) => {
   try {
-    const { lineId, notes } = req.body;
-    if (!lineId) return res.status(400).json({ error: "lineId is required" });
-
-    // 1. Fetch the line and verify tenant ownership
-    const line = await prisma.purchaseOrderLine.findFirst({
-      where: { id: lineId, purchaseOrder: { tenantId: req.user.tenantId } },
+    const { tenantId, userId } = req.user;
+    await tenantTransaction(tenantId, async (tx) => {
+      const line = await getLineToCheck(tx, tenantId, req.body.lineId);
+      await tx.qualityCheck.create({
+        data: { tenantId, lineId: line.id, status: "PASSED", checkedBy: userId, notes: req.body.notes || "All good" },
+      });
+      await tx.purchaseOrderLine.update({ where: { id: line.id }, data: { qcStatus: "PASSED" } });
     });
-
-    if (!line) return res.status(404).json({ error: "Purchase Order line not found" });
-    if (line.qcStatus !== "PENDING") {
-      return res.status(400).json({ error: `Line is already ${line.qcStatus}` });
-    }
-
-    // 2. Record the QC action
-    await prisma.qualityCheck.create({
-      data: {
-        tenantId: req.user.tenantId,
-        lineId: line.id,
-        status: "PASSED",
-        checkedBy: req.user.userId, // From JWT
-        notes: notes || "Passed standard inspection",
-      },
-    });
-
-    // 3. Update line status
-    await prisma.purchaseOrderLine.update({
-      where: { id: lineId },
-      data: { qcStatus: "PASSED" },
-    });
-
-    res.json({ message: "Quality check passed. Stock is now available." });
+    res.json({ message: "Quality check passed" });
   } catch (err) {
-    console.error("Pass QC error:", err);
-    res.status(500).json({ error: "Internal server error" });
+    sendError(res, err, "Pass QC");
   }
 };
 
+// Some goods are damaged: take them out of the stock
 exports.failQualityCheck = async (req, res) => {
   try {
-    const { lineId, notes } = req.body;
-    if (!lineId) return res.status(400).json({ error: "lineId is required" });
+    const { tenantId, userId } = req.user;
+    const { lineId, quantity, locationId, lotNumber } = req.body;
+    const reason = String(req.body.notes || "").trim() || "Damaged on arrival";
 
-    const line = await prisma.purchaseOrderLine.findFirst({
-      where: { id: lineId, purchaseOrder: { tenantId: req.user.tenantId } },
+    await tenantTransaction(tenantId, async (tx) => {
+      const line = await getLineToCheck(tx, tenantId, lineId);
+      if (!Number.isInteger(quantity) || quantity <= 0) throw stockError(400, "Damaged quantity must be a whole number above 0");
+      if (quantity > line.receivedQty) throw stockError(400, `Only ${line.receivedQty} arrived`);
+
+      // Dropship goods never entered our stock, so there is nothing to take out
+      if (!line.purchaseOrder.isDropship) {
+        if (!locationId) throw stockError(400, "Choose where the damaged goods are");
+
+        if (line.product.trackingType === "LOT") {
+          const result = await tx.lot.updateMany({
+            where: { tenantId, productId: line.productId, lotNumber: String(lotNumber || "").trim(), quantity: { gte: quantity } },
+            data: { quantity: { decrement: quantity } },
+          });
+          if (result.count === 0) throw stockError(400, "This lot does not exist, or it has fewer items");
+        }
+        if (line.product.trackingType === "SERIAL") {
+          const serials = Array.isArray(req.body.serials) ? [...new Set(req.body.serials.map((s) => String(s).trim()).filter(Boolean))] : [];
+          if (serials.length !== quantity) throw stockError(400, `Give ${quantity} different serial number(s)`);
+          const result = await tx.serialNumber.updateMany({
+            where: { tenantId, productId: line.productId, serialNumber: { in: serials }, status: "IN_STOCK" },
+            data: { status: "SCRAPPED" },
+          });
+          if (result.count !== quantity) throw stockError(400, "One of the serial numbers is not in stock");
+        }
+
+        await addMovement(tx, {
+          tenantId, userId, locationId,
+          productId: line.productId,
+          type: "ADJUSTMENT",
+          quantity: -quantity,
+          note: `${line.purchaseOrder.orderNumber}: ${reason}`,
+        });
+      }
+
+      await tx.qualityCheck.create({
+        data: { tenantId, lineId: line.id, status: "FAILED", checkedBy: userId, notes: `${quantity} damaged. ${reason}` },
+      });
+      await tx.purchaseOrderLine.update({ where: { id: line.id }, data: { qcStatus: "FAILED" } });
     });
-
-    if (!line) return res.status(404).json({ error: "Purchase Order line not found" });
-    if (line.qcStatus !== "PENDING") {
-      return res.status(400).json({ error: `Line is already ${line.qcStatus}` });
-    }
-
-    // Record the failure
-    await prisma.qualityCheck.create({
-      data: {
-        tenantId: req.user.tenantId,
-        lineId: line.id,
-        status: "FAILED",
-        checkedBy: req.user.userId,
-        notes: notes || "Failed inspection",
-      },
-    });
-
-    // Update line status
-    await prisma.purchaseOrderLine.update({
-      where: { id: lineId },
-      data: { qcStatus: "FAILED" },
-    });
-
-    // TODO: In a full implementation, we would trigger a "Scrap" or "Return to Vendor" 
-    // stock movement here to deduct the failed qty from the warehouse.
-    
-    res.json({ message: "Quality check failed. Stock quarantined/scrapped." });
+    res.json({ message: "Damaged goods were taken out of the stock" });
   } catch (err) {
-    console.error("Fail QC error:", err);
-    res.status(500).json({ error: "Internal server error" });
+    sendError(res, err, "Fail QC");
   }
 };
+
+// Adds an extra cost, like transport, and spreads it over the products of the order.
+// Example: $10 transport for goods worth $60 and $40 adds $6 and $4.
 exports.addLandedCost = async (req, res) => {
   try {
-    const { description, amount } = req.body;
-    if (!description || !amount || amount <= 0) {
-      return res.status(400).json({ error: "description and positive amount are required" });
-    }
+    const { tenantId } = req.user;
+    const description = String(req.body.description || "").trim();
+    const amount = Number(req.body.amount);
+    if (!description || !(amount > 0)) return res.status(400).json({ error: "Description and an amount above 0 are required" });
 
-    // Verify PO ownership and ensure it's received (costs are usually applied after/during receipt)
-    const po = await prisma.purchaseOrder.findFirst({
-      where: { id: req.params.id, tenantId: req.user.tenantId },
+    const landedCost = await tenantTransaction(tenantId, async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "PurchaseOrder" WHERE "id" = ${req.params.id}::uuid AND "tenantId" = ${tenantId}::uuid FOR UPDATE`;
+      const po = await tx.purchaseOrder.findFirst({
+        where: { id: req.params.id, tenantId },
+        include: { lines: { orderBy: { productId: "asc" } } },
+      });
+      if (!po) throw stockError(404, "Purchase Order not found");
+      if (po.status !== "RECEIVED") throw stockError(400, "Add extra costs after the order is finished");
+
+      const totalValue = po.lines.reduce((sum, l) => sum + l.receivedQty * l.unitPrice, 0);
+      const totalQty = po.lines.reduce((sum, l) => sum + l.receivedQty, 0);
+
+      for (const line of po.lines) {
+        if (po.isDropship || line.receivedQty === 0) continue;
+        await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${line.productId}::uuid FOR UPDATE`;
+        const product = await tx.product.findUnique({ where: { id: line.productId } });
+        if (product.quantity <= 0) continue; // everything is already sold
+
+        // This line's part of the cost: by value, or by quantity if the goods were free
+        const part = totalValue > 0 ? (line.receivedQty * line.unitPrice) / totalValue : line.receivedQty / totalQty;
+        const costPerItem = (amount * part) / line.receivedQty;
+
+        // Only the items that are still here get the extra cost
+        const stillHere = Math.min(product.quantity, line.receivedQty);
+        const newCost = Number(product.costPrice) + (costPerItem * stillHere) / product.quantity;
+        await tx.product.update({ where: { id: product.id }, data: { costPrice: newCost.toFixed(4) } });
+      }
+      return tx.landedCost.create({ data: { tenantId, purchaseOrderId: po.id, description, amount } });
     });
-
-    if (!po) return res.status(404).json({ error: "Purchase Order not found" });
-    if (po.status !== "RECEIVED" && po.status !== "PARTIALLY_RECEIVED") {
-      return res.status(400).json({ error: "Landed costs can only be added to received purchase orders" });
-    }
-
-    const landedCost = await prisma.landedCost.create({
-      data: {
-        tenantId: req.user.tenantId,
-        purchaseOrderId: po.id,
-        description,
-        amount,
-      },
-    });
-
     res.status(201).json(landedCost);
   } catch (err) {
-    console.error("Add landed cost error:", err);
-    res.status(500).json({ error: "Internal server error" });
-  }
-};
-
-exports.allocateLandedCosts = async (req, res) => {
-  try {
-    // 1. Fetch PO with lines and landed costs
-    const po = await prisma.purchaseOrder.findFirst({
-      where: { id: req.params.id, tenantId: req.user.tenantId },
-      include: { 
-        lines: { include: { product: true } }, 
-        landedCosts: true 
-      },
-    });
-
-    if (!po) return res.status(404).json({ error: "Purchase Order not found" });
-    if (po.status !== "RECEIVED") {
-      return res.status(400).json({ error: "Can only allocate costs on fully RECEIVED purchase orders" });
-    }
-    if (po.landedCosts.length === 0) {
-      return res.status(400).json({ error: "No landed costs to allocate" });
-    }
-
-    // 2. Calculate totals
-    const totalLandedCost = po.landedCosts.reduce((sum, lc) => sum + lc.amount, 0);
-    const totalPOValue = po.lines.reduce((sum, line) => sum + (line.quantity * line.unitPrice), 0);
-
-    if (totalPOValue === 0) {
-      return res.status(400).json({ error: "Cannot allocate: PO total value is 0" });
-    }
-
-    // 3. Allocate costs and update Product Weighted Average Cost (WAC)
-    for (const line of po.lines) {
-      const lineValue = line.quantity * line.unitPrice;
-      
-      // Pro-rata share of landed cost based on value
-      const allocatedCost = (lineValue / totalPOValue) * totalLandedCost;
-      
-      // True cost for this specific receiving batch
-      const batchUnitCost = (lineValue + allocatedCost) / line.quantity;
-
-      // Calculate new Weighted Average Cost (WAC)
-      const currentQty = line.product.quantity;
-      const currentCost = line.product.costPrice;
-      
-      // WAC Formula: ((Old Qty * Old Cost) + (New Qty * New Cost)) / (Old Qty + New Qty)
-      const newWAC = ((currentQty * currentCost) + (line.quantity * batchUnitCost)) / (currentQty + line.quantity);
-
-      // Update the product's cost price
-      await prisma.product.update({
-        where: { id: line.productId },
-        data: { costPrice: newWAC },
-      });
-    }
-
-    res.json({ 
-      message: "Landed costs allocated successfully. Product cost prices updated.",
-      totalAllocated: totalLandedCost 
-    });
-  } catch (err) {
-    console.error("Allocate landed cost error:", err);
-    res.status(500).json({ error: "Internal server error" });
+    sendError(res, err, "Add landed cost");
   }
 };

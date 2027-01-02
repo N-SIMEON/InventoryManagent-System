@@ -2,9 +2,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { purchaseOrders, type PurchaseOrder } from "@/lib/procurement";
+import { purchaseOrders, type PurchaseOrder, type POLine } from "@/lib/procurement";
 import { Button, Card, Table, Badge, PageHeader, Breadcrumbs, Banner, useAsync, Field, Input, SkeletonRows, Toast, ConfirmDialog } from "@/components/ui";
 import POSteps from "@/components/POSteps";
+import DamageForm from "@/components/DamageForm";
 
 const TONE: Record<string, string> = { DRAFT: "slate", SUBMITTED: "blue", PARTIALLY_RECEIVED: "amber", RECEIVED: "green", CANCELLED: "red" };
 const QC_TONE: Record<string, string> = { PENDING: "amber", PASSED: "green", FAILED: "red" };
@@ -14,7 +15,8 @@ export default function PODetailPage() {
   const { id } = useParams<{ id: string }>();
   const { data: po, loading, error, reload } = useAsync<PurchaseOrder>(() => purchaseOrders.get(id), [id]);
   const [busy, setBusy] = useState(""); // which button is working now, "" = none
-  const [ask, setAsk] = useState<"cancel" | "close" | null>(null); // which question is open
+  const [ask, setAsk] = useState<"cancel" | "close" | "cost" | null>(null); // which question is open
+  const [damaged, setDamaged] = useState<POLine | null>(null); // the line with damaged goods
   const [toast, setToast] = useState({ message: "", tone: "green" });
   const [cost, setCost] = useState({ description: "", amount: "" });
 
@@ -82,7 +84,7 @@ export default function PODetailPage() {
       <Card>
         <div className="px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
           <h2 className="font-semibold">Lines and quality check</h2>
-          {hasReceived && <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Look at the goods, then mark each line as good or damaged.</p>}
+          {hasReceived && <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Look at the goods, then mark each line as good or damaged. You can do this when all the goods of a line are here.</p>}
         </div>
         <Table head={HEAD}>
           {po.lines.map((l) => (
@@ -97,12 +99,12 @@ export default function PODetailPage() {
               <td className="td">${l.lineTotal.toFixed(2)}</td>
               <td className="td">{l.receivedQty > 0 ? <Badge tone={QC_TONE[l.qcStatus] ?? "slate"}>{l.qcStatus === "PENDING" ? "Not checked" : l.qcStatus === "PASSED" ? "Good" : "Damaged"}</Badge> : "—"}</td>
               <td className="td text-right">
-                {l.receivedQty > 0 && l.qcStatus === "PENDING" && (
+                {l.receivedQty > 0 && l.qcStatus === "PENDING" && (l.receivedQty >= l.quantity || po.status === "RECEIVED") && (
                   <span className="inline-flex gap-1">
                     <button className="btn btn-ghost btn-sm" style={{ color: "var(--green)" }} disabled={!!busy}
                       onClick={() => act("pass" + l.id, () => purchaseOrders.qcPass(l.id), "Marked as good")}>{busy === "pass" + l.id ? "Saving…" : "Good"}</button>
                     <button className="btn btn-ghost btn-sm" style={{ color: "var(--red)" }} disabled={!!busy}
-                      onClick={() => act("fail" + l.id, () => purchaseOrders.qcFail(l.id, "Damaged on arrival"), "Marked as damaged. Remove the damaged items in Stock → Adjust.")}>{busy === "fail" + l.id ? "Saving…" : "Damaged"}</button>
+                      onClick={() => setDamaged(l)}>Damaged</button>
                   </span>
                 )}
               </td>
@@ -111,11 +113,11 @@ export default function PODetailPage() {
         </Table>
       </Card>
 
-      {hasReceived && (
+      {po.status === "RECEIVED" && (
         <Card className="p-5 space-y-3">
           <div>
             <h2 className="font-semibold">Extra costs</h2>
-            <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Transport, customs or insurance for this order.</p>
+            <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Transport, customs or insurance. We spread it over the products of this order, so their cost price goes up.</p>
           </div>
           {(po.landedCosts?.length ?? 0) > 0 && (
             <ul className="text-sm space-y-1">
@@ -130,8 +132,8 @@ export default function PODetailPage() {
             <Field label="Description"><Input placeholder="For example transport" value={cost.description} onChange={(e: any) => setCost({ ...cost, description: e.target.value })} /></Field>
             <Field label="Amount"><Input type="number" step="0.01" min="0" placeholder="0.00" value={cost.amount} onChange={(e: any) => setCost({ ...cost, amount: e.target.value })} /></Field>
             <Button variant="outline" disabled={!!busy || !cost.description.trim() || !(Number(cost.amount) > 0)}
-              onClick={() => act("cost", () => purchaseOrders.addLandedCost(po.id, { description: cost.description.trim(), amount: Number(cost.amount) }), "Cost added")}>
-              {busy === "cost" ? "Adding…" : "Add cost"}
+              onClick={() => setAsk("cost")}>
+              Add cost
             </Button>
           </div>
         </Card>
@@ -140,7 +142,7 @@ export default function PODetailPage() {
       <div className="flex justify-between">
         <Link href="/purchase-orders" className="btn btn-outline btn-sm">← All orders</Link>
         {(po.status === "DRAFT" || po.status === "SUBMITTED") && (
-          <Button variant="danger" size="sm" disabled={!!busy} style={{ color: "var(--red)" }} onClick={() => setAsk("cancel")}>Cancel order</Button>
+          <Button variant="danger" size="sm" disabled={!!busy} onClick={() => setAsk("cancel")}>Cancel order</Button>
         )}
       </div>
 
@@ -164,6 +166,19 @@ export default function PODetailPage() {
         onConfirm={() => act("close", () => purchaseOrders.close(po.id), "Order closed")}
         onClose={() => setAsk(null)}
       />
+      <ConfirmDialog
+        open={ask === "cost"}
+        title={`Add $${Number(cost.amount).toFixed(2)} for ${cost.description}?`}
+        desc="The cost price of these products goes up now. You cannot undo this."
+        confirmLabel="Add cost"
+        busy={busy === "cost"}
+        onConfirm={() => act("cost", () => purchaseOrders.addLandedCost(po.id, { description: cost.description.trim(), amount: Number(cost.amount) }), "Cost added")}
+        onClose={() => setAsk(null)}
+      />
+      {damaged && (
+        <DamageForm line={damaged} isDropship={po.isDropship} onClose={() => setDamaged(null)}
+          onDone={() => { setDamaged(null); setToast({ message: "Damaged goods were taken out of the stock", tone: "green" }); reload(); }} />
+      )}
       <Toast message={toast.message} tone={toast.tone} onClose={() => setToast({ ...toast, message: "" })} />
     </div>
   );

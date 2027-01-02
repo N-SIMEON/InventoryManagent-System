@@ -143,12 +143,11 @@ export const purchaseOrders = {
     request<PurchaseOrder>(`/purchase-orders/${id}/receive`, { method: "POST", body: JSON.stringify({ lines, locationId }) }),
   qcPass: (lineId: string, notes?: string) =>
     request("/purchase-orders/qc/pass", { method: "POST", body: JSON.stringify({ lineId, notes }) }),
-  qcFail: (lineId: string, notes?: string) =>
-    request("/purchase-orders/qc/fail", { method: "POST", body: JSON.stringify({ lineId, notes }) }),
+  qcFail: (d: { lineId: string; quantity: number; locationId: string; notes: string; lotNumber: string; serials: string[] }) =>
+    request("/purchase-orders/qc/fail", { method: "POST", body: JSON.stringify(d) }),
   addLandedCost: (id: string, d: { description: string; amount: number }) =>
     request<LandedCost>(`/purchase-orders/${id}/landed-costs`, { method: "POST", body: JSON.stringify(d) }),
-  allocateLandedCosts: (id: string) =>
-    request(`/purchase-orders/${id}/allocate-costs`, { method: "POST" }),
+  
 };
 
 /* ---------- Account (who is logged in) ---------- */
@@ -220,3 +219,7 @@ export const salesOrders = {
   ship: (id: string, d: { locationId: string; serials: Record<string, string[]> }) =>
     request(`/sales-orders/${id}/ship`, { method: "POST", body: JSON.stringify(d) }),
 };
+
+/* ---------- Search (top bar) ---------- */
+export type SearchResult = { id: string; kind: string; title: string; detail: string; link: string };
+export const search = (q: string) => request<SearchResult[]>(`/search?q=${encodeURIComponent(q)}`);
